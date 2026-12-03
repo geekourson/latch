@@ -262,6 +262,16 @@ struct ZoneActions: View {
                            : localized("Verrouiller la zone : les clics de la barre latérale iront ailleurs") + " — ⌥⌘L",
                        highlighted: zone.isLocked) { app.toggleLock(zone.id) }
             }
+            // Tout l'historique de la fenêtre, pas seulement l'écran : la
+            // sélection de tmux disparaît au relâchement, celle du terminal
+            // ne descend pas dans l'historique.
+            if let id = zone.sessionID, let tab = app.tabs.first(where: { $0.id == id }),
+               tab.tmuxSession != nil {
+                action("doc.on.doc", label: "Copier",
+                       help: localized("Copier tout l'historique de la fenêtre") + " — ⇧⌘C") {
+                    app.copyHistory(of: tab)
+                }
+            }
             action("rectangle.split.2x1", label: "À droite",
                    help: localized("Couper à droite") + " — ⌘D") {
                 app.splitZone(zone.id, axis: .horizontal)

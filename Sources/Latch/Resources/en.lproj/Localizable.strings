@@ -276,6 +276,7 @@
 "Agrandir" = "Enlarge";
 "Réduire" = "Restore";
 "Verrouiller" = "Lock";
+"Copier tout l'historique de la fenêtre" = "Copy the window's whole history";
 "Verrouillée" = "Locked";
 "Zone verrouillée" = "Locked zone";
 "zone vide" = "empty zone";

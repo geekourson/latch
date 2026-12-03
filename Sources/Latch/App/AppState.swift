@@ -492,10 +492,17 @@ final class AppState: ObservableObject {
     /// presse-papiers. La sélection à la souris s'arrête à ce que tmux affiche ;
     /// l'historique, lui, ne vit que dans tmux, et c'est à lui qu'on le demande.
     func copySelectedHistory() {
-        guard let current = selectedSession,
-              let inspector = inspectors[current.host] else { return }
+        guard let tab = selectedTab else { return }
+        copyHistory(of: tab)
+    }
+
+    /// L'historique de la fenêtre que montre ce terminal — celle de sa vue,
+    /// le cas échéant. Le bouton de la zone et ⇧⌘C passent par ici.
+    func copyHistory(of tab: TerminalSession) {
+        guard let session = tab.tmuxSession,
+              let inspector = inspectors[tab.host] else { return }
         Task {
-            guard let text = await inspector.history(ofSession: current.session),
+            guard let text = await inspector.history(ofSession: session),
                   !text.isEmpty else {
                 errorMessage = localized("L'historique de cette fenêtre n'a pas pu être lu.")
                 return
