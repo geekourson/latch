@@ -20,6 +20,9 @@ struct Server: Codable, Identifiable, Equatable {
     /// « Ne plus proposer d'améliorer cet hôte » (§6). Un serveur géré par
     /// quelqu'un d'autre ne sera jamais amélioré.
     var skipUpgradePrompt: Bool = false
+    /// Le VPN à monter avant toute connexion à cet hôte (§16) — terminal,
+    /// sonde, hooks, inspecteur : tous passent par le tunnel.
+    var vpnID: UUID?
 
     /// La sonde expire au bout de sept jours — sauf un constat d'absence, qui
     /// ne vaut que jusqu'à la connexion suivante.

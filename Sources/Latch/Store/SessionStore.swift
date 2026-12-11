@@ -21,6 +21,7 @@ final class SessionStore: ObservableObject {
     /// Thèmes importés (§9.3). La palette « braise » n'est pas dedans : elle
     /// est intégrée et ne se supprime pas.
     @Published var themes: [Theme] = []
+    @Published var vpns: [VPN] = []
     @Published var preferences = Preferences()
 
     /// Dernière erreur d'écriture, affichée par l'interface plutôt qu'avalée.
@@ -52,10 +53,11 @@ final class SessionStore: ObservableObject {
         var servers: [Server] = []
         var shortcuts: [Shortcut] = []
         var themes: [Theme] = []
+        var vpns: [VPN] = []
         var preferences = Preferences()
 
         enum CodingKeys: String, CodingKey {
-            case version, servers, shortcuts, themes, preferences
+            case version, servers, shortcuts, themes, vpns, preferences
         }
 
         init(
@@ -63,12 +65,14 @@ final class SessionStore: ObservableObject {
             servers: [Server] = [],
             shortcuts: [Shortcut] = [],
             themes: [Theme] = [],
+            vpns: [VPN] = [],
             preferences: Preferences = Preferences()
         ) {
             self.version = version
             self.servers = servers
             self.shortcuts = shortcuts
             self.themes = themes
+            self.vpns = vpns
             self.preferences = preferences
         }
 
@@ -86,11 +90,13 @@ final class SessionStore: ObservableObject {
             let servers = container.lenient(.servers, of: Server.self)
             let shortcuts = container.lenient(.shortcuts, of: Shortcut.self)
             let themes = container.lenient(.themes, of: Theme.self)
+            let vpns = container.lenient(.vpns, of: VPN.self)
 
             self.servers = servers.values
             self.shortcuts = shortcuts.values
             self.themes = themes.values
-            skippedEntries = servers.skipped + shortcuts.skipped + themes.skipped
+            self.vpns = vpns.values
+            skippedEntries = servers.skipped + shortcuts.skipped + themes.skipped + vpns.skipped
         }
     }
 
@@ -115,6 +121,7 @@ final class SessionStore: ObservableObject {
             servers = document.servers
             shortcuts = document.shortcuts
             themes = document.themes
+            vpns = document.vpns
             preferences = document.preferences
 
             // Ce qu'on a dû écarter se dit : disparaître en silence serait pire
@@ -160,6 +167,7 @@ final class SessionStore: ObservableObject {
             servers: servers,
             shortcuts: shortcuts,
             themes: themes,
+            vpns: vpns,
             preferences: preferences
         )
         do {
@@ -238,6 +246,39 @@ final class SessionStore: ObservableObject {
         return shortcuts.filter {
             $0.connection.transport == .local || !aliases.contains($0.connection.host)
         }
+    }
+
+    // MARK: - VPN (§16)
+
+    func add(_ vpn: VPN) {
+        vpns.append(vpn)
+        scheduleSave()
+    }
+
+    func update(_ vpn: VPN) {
+        guard let index = vpns.firstIndex(where: { $0.id == vpn.id }) else { return }
+        vpns[index] = vpn
+        scheduleSave()
+    }
+
+    /// Un VPN supprimé ne laisse aucun serveur pointer vers le vide : ces
+    /// hôtes redeviennent joignables directement.
+    func remove(vpnID: VPN.ID) {
+        vpns.removeAll { $0.id == vpnID }
+        for index in servers.indices where servers[index].vpnID == vpnID {
+            servers[index].vpnID = nil
+        }
+        scheduleSave()
+    }
+
+    func vpn(id: VPN.ID?) -> VPN? {
+        guard let id else { return nil }
+        return vpns.first { $0.id == id }
+    }
+
+    /// Le VPN à monter avant de joindre cet hôte, s'il y en a un.
+    func vpn(forHost alias: String) -> VPN? {
+        vpn(id: servers.first { $0.sshAlias == alias }?.vpnID)
     }
 
     // MARK: - Thèmes (§9.3)

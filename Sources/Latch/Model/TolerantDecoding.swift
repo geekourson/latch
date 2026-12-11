@@ -140,7 +140,7 @@ extension TmuxWindow {
 
 extension Server {
     enum CodingKeys: String, CodingKey {
-        case id, name, sshAlias, probe, probedAt, skipUpgradePrompt
+        case id, name, sshAlias, probe, probedAt, skipUpgradePrompt, vpnID
     }
 
     init(from decoder: Decoder) throws {
@@ -152,6 +152,7 @@ extension Server {
         probe = container.optional(.probe)
         probedAt = container.optional(.probedAt)
         skipUpgradePrompt = container.value(.skipUpgradePrompt, or: false)
+        vpnID = container.optional(.vpnID)
     }
 }
 

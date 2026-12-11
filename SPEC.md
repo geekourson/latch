@@ -849,11 +849,22 @@ d'obtenir root : `up /chemin/quelconque` suffit. Latch le relit donc à chaque
 montée et refuse — sans corriger en silence — tout profil qui contient une
 directive capable d'exécuter du code ou de déplacer les fichiers de root :
 
-`up`, `down`, `route-up`, `route-pre-down`, `ipchange`, `tls-verify`,
-`auth-user-pass-verify`, `client-connect`, `client-disconnect`,
-`learn-address`, `plugin`, `script-security`, `config`, `management*`,
-`daemon`, `log`, `log-append`, `writepid`, `status`, `cd`, `chroot`,
-`iproute`, `tls-export-cert`, `up-restart`.
+- scripts : `up`, `down`, `route-up`, `route-pre-down`, `ipchange`,
+  `tls-verify`, `auth-user-pass-verify`, `client-connect`,
+  `client-disconnect`, `learn-address`, `script-security`, `up-restart`,
+  `dns-updown`, `iproute` ;
+- code chargé dans le processus : `plugin`, `engine`, `providers`,
+  `pkcs11-providers` ;
+- fichiers écrits, détachement, répertoire : `daemon`, `log`, `log-append`,
+  `writepid`, `status`, `cd`, `chroot`, `tls-export-cert`, `replay-persist`,
+  `ifconfig-pool-persist`, `inetd` ;
+- inclusion d'un autre fichier : `config` ;
+- `management*`, Latch posant sa propre interface de pilotage.
+
+Sont aussi refusés, faute de pouvoir les intégrer : `capath` et
+`crl-verify … dir` (des dossiers), `askpass <fichier>` et
+`http-proxy … <fichier>`. Les blocs `<…>` inconnus sont refusés ; le contenu de
+`<connection>` est relu comme le reste du profil.
 
 Le message nomme la directive et la ligne. Les fichiers référencés (`ca`,
 `cert`, `key`, `tls-auth`, `tls-crypt`, `auth-user-pass`…) sont intégrés dans
