@@ -22,7 +22,7 @@ settings:
     # DispatchSource, que la concurrence stricte de Swift 6 rejette sans un
     # échafaudage disproportionné pour la v0.1. À resserrer plus tard.
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.15.6"
+    MARKETING_VERSION: "0.16.0"
     # Mac Apple Silicon seulement : l'app, mosh-client et openvpn. Un binaire
     # universel doublerait la compilation des outils embarqués pour des Mac
     # qu'Apple ne vend plus.
