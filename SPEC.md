@@ -196,6 +196,7 @@ struct Server: Codable, Identifiable {
     var sshAlias: String          // entrée Host de ~/.ssh/config
     var probe: ProbeResult?       // mis en cache, voir §6
     var probedAt: Date?
+    var vpnID: UUID?              // VPN à monter avant toute connexion, voir §16
 }
 ```
 
@@ -357,6 +358,8 @@ version entre client et serveur.
 
 Aucun binaire n'est requis côté Mac pour tmux : tmux ne tourne que sur le
 serveur.
+
+`openvpn` est embarqué de la même façon, pour les hôtes derrière un VPN (§16).
 
 ---
 
@@ -622,6 +625,9 @@ déclare ce qu'on a trouvé utile, au lieu de deviner à l'avance.
 - `sshpass` est explicitement interdit.
 - Proposer un bouton « configurer une clé pour cet hôte » qui exécute
   `ssh-keygen` puis `ssh-copy-id` dans un panneau visible.
+- Le VPN (§16) est le seul endroit où Latch obtient root : par la fenêtre
+  d'administration de macOS, sur un binaire vérifié en root et une
+  configuration assainie.
 
 ---
 
@@ -682,6 +688,10 @@ Le serveur MCP tourne sur le Mac et Claude Code sur le serveur : le pont est un
 un jeton tiré à chaque lancement — un serveur local capable d'ouvrir des
 terminaux ne se laisse pas sans serrure.
 
+### Plus tard — VPN
+
+Montée d'un tunnel OpenVPN avant la connexion aux hôtes qui l'exigent (§16).
+
 ---
 
 ## 13. Qualité et dépôt
@@ -720,3 +730,217 @@ local.
   `.build/checkouts/` avant d'utiliser une classe que tu ne connais pas.
 - Si une contrainte de ce document rend une étape impossible, dis-le au lieu de
   contourner silencieusement.
+
+---
+
+## 16. VPN avant la connexion
+
+Certains hôtes ne sont joignables qu'à travers un VPN. Latch monte le tunnel
+OpenVPN lui-même, avant toute connexion à l'hôte, au lieu d'exiger un client
+VPN séparé ouvert à la main.
+
+### Principes
+
+- **Le VPN se rattache au serveur, pas au raccourci.** La sonde (§6), les hooks
+  et l'inspecteur tmux ouvrent eux aussi des connexions ssh vers l'hôte : tous
+  ont besoin du tunnel. Tous les raccourcis d'un hôte en profitent, commande
+  personnalisée comprise. Le transport local n'en a jamais.
+- **Un tunnel par VPN, partagé.** Plusieurs serveurs peuvent passer par le même
+  VPN ; il n'est monté qu'une fois.
+- **`openvpn` est embarqué**, comme `mosh-client` (§7) : rien à installer.
+- **Pas de démon privilégié en v1.** L'élévation passe par la fenêtre
+  d'administration de macOS, une fois par montée. Un démon `SMAppService`
+  pourra la remplacer sans toucher au reste.
+
+### Modèle
+
+Persisté dans `shortcuts.json`, à côté des serveurs. **Aucun secret.**
+
+```swift
+struct VPN: Codable, Identifiable {
+    var id: UUID
+    var name: String              // "Bureau"
+    var configPath: String        // le .ovpn de l'utilisateur, `~` accepté
+    var username: String?         // si le profil exige auth-user-pass
+}
+
+struct Server {
+    // … champs du §4
+    var vpnID: UUID?              // nil : hôte joignable directement
+}
+```
+
+Le mot de passe VPN et la phrase de passe d'une clé privée vivent dans le
+trousseau (`kSecClassGenericPassword`, service `app.latch.Latch.vpn`, compte
+`<id du VPN>`). Ils ne passent jamais en argument de commande, ni sur disque :
+Latch les donne à `openvpn` par son interface de pilotage.
+
+### Binaire embarqué
+
+`Scripts/build-openvpn.sh` compile `openvpn` 2.6, version figée, avec OpenSSL,
+LZO et LZ4 liés statiquement, pour arm64 et x86_64. Le binaire est placé dans
+`Latch.app/Contents/MacOS/openvpn`, à côté du script DNS
+`Latch.app/Contents/Resources/latch-vpn-dns.sh`. Les deux sont signés avec le
+bundle.
+
+OpenVPN est sous GPLv2 : chaque release publie, à côté du `.dmg`, les sources
+exactes d'OpenVPN et de ses dépendances, et le script qui les a compilées —
+comme pour mosh.
+
+Les sommes SHA-256 du binaire et du script sont calculées par la CI et écrites
+dans l'`Info.plist` (`LatchOpenVPNSHA256`, `LatchVPNDNSScriptSHA256`) avant la
+signature, qui les scelle.
+
+### Montée du tunnel
+
+Avant la sonde, le pré-vol et la connexion, si le serveur a un VPN :
+
+1. Latch interroge l'interface de pilotage du VPN. S'il répond `CONNECTED`,
+   on passe directement à la connexion.
+2. Sinon, Latch prépare la configuration (voir « Configuration assainie ») et
+   demande l'élévation par `NSAppleScript`, `do shell script … with
+   administrator privileges`. La fenêtre est celle de macOS, au nom de Latch.
+3. La commande exécutée en root, construite par une fonction pure et testée
+   comme le `CommandBuilder` :
+
+   ```sh
+   D="/Library/Application Support/app.latch.Latch"
+   install -d -o root -g wheel -m 755 "$D" "$D/vpn" /var/run/app.latch.Latch
+   install -o root -g wheel -m 755 '<bundle>/Contents/MacOS/openvpn' "$D/openvpn"
+   install -o root -g wheel -m 755 '<bundle>/…/latch-vpn-dns.sh' "$D/latch-vpn-dns.sh"
+   # Vérifiés sur les copies appartenant à root, jamais avant de les lancer
+   # depuis le bundle : entre la vérification et l'exécution, la copie ne peut
+   # plus changer.
+   [ "$(shasum -a 256 "$D/openvpn" | cut -d' ' -f1)" = '<hash attendu>' ] || exit 90
+   [ "$(shasum -a 256 "$D/latch-vpn-dns.sh" | cut -d' ' -f1)" = '<hash attendu>' ] || exit 90
+   umask 077
+   cat > "$D/vpn/<id>.ovpn" <<'LATCH_OVPN'
+   <configuration assainie>
+   LATCH_OVPN
+   exec "$D/openvpn" --config "$D/vpn/<id>.ovpn" \
+       --daemon latch-vpn-<id> \
+       --writepid /var/run/app.latch.Latch/<id>.pid \
+       --management /var/run/app.latch.Latch/<id>.sock unix \
+       --management-client-user <utilisateur> \
+       --management-hold --management-query-passwords \
+       --auth-retry interact \
+       --script-security 2 \
+       --up "$D/latch-vpn-dns.sh" --down "$D/latch-vpn-dns.sh" \
+       --up-restart
+   ```
+
+   Un code 90 signifie « binaire modifié » : Latch l'affiche comme tel, sans
+   relancer.
+4. Latch se connecte au socket, active `state on` et `log on`, fournit les
+   identifiants à chaque `>PASSWORD:Need …`, puis libère le tunnel par
+   `hold release`.
+5. La connexion à l'hôte attend l'état `CONNECTED`, 60 s au plus. Au-delà, ou
+   sur `AUTH_FAILED`, échec affiché avec les dernières lignes du journal reçues
+   par le socket, et rien n'est lancé vers l'hôte.
+
+Annuler la fenêtre d'administration annule la connexion : pas de tentative
+directe, l'hôte n'est de toute façon pas joignable.
+
+### Configuration assainie
+
+Le `.ovpn` appartient à l'utilisateur, donc modifiable par n'importe quel
+programme qui tourne en son nom. Exécuté tel quel par root, il permettrait
+d'obtenir root : `up /chemin/quelconque` suffit. Latch le relit donc à chaque
+montée et refuse — sans corriger en silence — tout profil qui contient une
+directive capable d'exécuter du code ou de déplacer les fichiers de root :
+
+`up`, `down`, `route-up`, `route-pre-down`, `ipchange`, `tls-verify`,
+`auth-user-pass-verify`, `client-connect`, `client-disconnect`,
+`learn-address`, `plugin`, `script-security`, `config`, `management*`,
+`daemon`, `log`, `log-append`, `writepid`, `status`, `cd`, `chroot`,
+`iproute`, `tls-export-cert`, `up-restart`.
+
+Le message nomme la directive et la ligne. Les fichiers référencés (`ca`,
+`cert`, `key`, `tls-auth`, `tls-crypt`, `auth-user-pass`…) sont intégrés dans
+la configuration sous forme de blocs `<ca>…</ca>`, lus par Latch avec les
+droits de l'utilisateur : root n'ouvre aucun chemin choisi par le profil.
+`auth-user-pass <fichier>` est ramené à `auth-user-pass` seul, les identifiants
+venant du trousseau.
+
+Le texte assaini est ce qui part dans la commande root : ce que root exécute
+est exactement ce que Latch a validé.
+
+### DNS
+
+`openvpn` ne règle pas le DNS de macOS. `latch-vpn-dns.sh` lit les
+`foreign_option_N` poussées par le serveur VPN :
+
+- `dhcp-option DOMAIN` présent → résolution partagée : la clé
+  `State:/Network/Service/app.latch.Latch.<dev>/DNS` de `scutil` reçoit les
+  serveurs et `SupplementalMatchDomains`. Seuls ces domaines passent par le DNS
+  du VPN.
+- `dhcp-option DNS` sans domaine → les serveurs du VPN deviennent les
+  résolveurs principaux, le temps du tunnel.
+- À l'appel `down`, la clé est supprimée.
+
+Testé en shell, avec un `scutil` factice qui enregistre ce qu'on lui écrit.
+
+### Cycle de vie
+
+- **Utilisation.** Un VPN est utilisé tant qu'un terminal ouvert vise un
+  serveur qui le référence. Les connexions secondaires (sonde, hooks,
+  inspecteur) ne le maintiennent pas seules.
+- **Coupure.** Quand le dernier terminal se ferme, Latch envoie
+  `signal SIGTERM` par le socket — sans root, donc sans nouvelle fenêtre — après
+  30 s de grâce : rouvrir aussitôt un terminal ne remonte pas le tunnel.
+- **Seulement ce que Latch a monté.** Un tunnel adopté au lancement (voir
+  ci-dessous) est traité comme monté par Latch.
+- **Fermeture de Latch.** Les tunnels sont coupés. Une préférence pourra les
+  garder ; pas en v1.
+- **Plantage de Latch.** `openvpn` continue. Au lancement suivant, Latch
+  trouve le socket dans `/var/run/app.latch.Latch/`, s'y reconnecte et adopte
+  le tunnel.
+- **Veille et réveil (§8).** `openvpn` se reconnecte seul : pas de fenêtre au
+  réveil. `reconnectAll()` attend d'abord l'état `CONNECTED` des VPN concernés,
+  puis relance les terminaux. Si le processus `openvpn` a disparu, Latch le
+  remonte, avec une nouvelle fenêtre d'administration — l'utilisateur est
+  présent, il vient d'ouvrir le Mac.
+
+### Interface
+
+- **Réglages → VPN** : liste, ajout par sélection d'un `.ovpn`, nom,
+  identifiant, mot de passe (écrit au trousseau). L'import assainit
+  immédiatement le profil et affiche les refus éventuels.
+- **Serveur** : un sélecteur « VPN : aucun · Bureau · … ».
+- **Barre latérale** : l'état du VPN à côté du serveur — monté, en cours,
+  échec.
+- **Bandeau du terminal** (§6) pendant la montée : « VPN Bureau : autorisation
+  demandée… », « connexion… », puis l'échec s'il y en a un, cliquable vers le
+  journal.
+- **Défi d'authentification** (`static-challenge`, `CRV1`) : Latch affiche la
+  question et transmet la réponse par le socket. Jamais stockée.
+
+### Sécurité
+
+- L'élévation est demandée par macOS, jamais par un mot de passe que Latch
+  lirait ou injecterait (§6 interdit `sudo -S`).
+- Le bundle signé et installé dans `/Applications` est protégé par macOS 13+
+  contre la modification par d'autres apps ; la copie vérifiée par hash en
+  root couvre l'intervalle entre vérification et exécution.
+- Le socket de pilotage n'accepte que l'utilisateur de Latch
+  (`--management-client-user`).
+
+### Non-objectifs
+
+- WireGuard, IPsec, OpenConnect, et tout autre protocole qu'OpenVPN.
+- Détecter un tunnel monté par un autre client (Tunnelblick, OpenVPN Connect).
+- Un coupe-circuit (« kill switch ») qui bloquerait le trafic hors du tunnel.
+- Un démon privilégié, en v1.
+
+### Tests
+
+Écrits avant le code, comme pour le §3.3 :
+
+- l'assainissement du `.ovpn` : directives refusées, fichiers intégrés,
+  blocs inline, commentaires `#` et `;`, guillemets ;
+- la construction de la commande root : échappement des chemins, du nom
+  d'utilisateur, du délimiteur du heredoc s'il apparaît dans le profil ;
+- l'analyse du protocole de pilotage : `>STATE:`, `>PASSWORD:`, `>LOG:`,
+  `>HOLD:` ;
+- le compte des utilisateurs d'un VPN et le délai de grâce ;
+- le script DNS, avec un `scutil` factice.
