@@ -17,7 +17,7 @@
 #   Scripts/build-openvpn.sh <répertoire-de-sortie> [arch…]
 #
 # Exemple :
-#   Scripts/build-openvpn.sh build/openvpn arm64 x86_64
+#   Scripts/build-openvpn.sh build/openvpn arm64
 #
 set -euo pipefail
 

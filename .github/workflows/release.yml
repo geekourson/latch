@@ -37,14 +37,15 @@ jobs:
           xcodebuild -downloadComponent MetalToolchain || true
 
       # SPEC §7 : mosh-client est embarqué dans le bundle pour ne pas exiger
-      # Homebrew de l'utilisateur. Il est compilé ici, en universel.
+      # Homebrew de l'utilisateur. Il est compilé ici, pour Apple Silicon
+      # seulement, comme Latch.
       - name: Compiler mosh-client
-        run: Scripts/build-mosh-client.sh build/mosh arm64 x86_64
+        run: Scripts/build-mosh-client.sh build/mosh arm64
 
       # SPEC §16 : openvpn est embarqué de la même façon, avec OpenSSL, LZO et
       # LZ4 compilés ici et liés statiquement.
       - name: Compiler openvpn
-        run: Scripts/build-openvpn.sh build/openvpn arm64 x86_64
+        run: Scripts/build-openvpn.sh build/openvpn arm64
 
       - name: Générer le projet
         run: xcodegen generate
@@ -297,6 +298,7 @@ jobs:
                 <sparkle:version>$VERSION</sparkle:version>
                 <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
                 <sparkle:minimumSystemVersion>$MINIMUM</sparkle:minimumSystemVersion>
+                <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
                 <sparkle:fullReleaseNotesLink>$URL/tag/$GITHUB_REF_NAME</sparkle:fullReleaseNotesLink>
                 <enclosure url="$URL/download/$GITHUB_REF_NAME/Latch.zip"
                   type="application/octet-stream" $SIGNATURE />

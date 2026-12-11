@@ -23,6 +23,10 @@ settings:
     # échafaudage disproportionné pour la v0.1. À resserrer plus tard.
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.15.6"
+    # Mac Apple Silicon seulement : l'app, mosh-client et openvpn. Un binaire
+    # universel doublerait la compilation des outils embarqués pour des Mac
+    # qu'Apple ne vend plus.
+    ARCHS: arm64
     ALWAYS_SEARCH_USER_PATHS: NO
     CLANG_ENABLE_OBJC_ARC: YES
     SWIFT_TREAT_WARNINGS_AS_ERRORS: NO

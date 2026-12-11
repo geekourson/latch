@@ -56,7 +56,7 @@ action manuelle.
 | Élément | Choix | Note |
 |---|---|---|
 | Langage | Swift 5.9+ | |
-| Cible | macOS 14+ | |
+| Cible | macOS 14+, Apple Silicon seulement | ni Intel ni binaire universel |
 | UI | SwiftUI, AppKit via `NSViewRepresentable` | |
 | Terminal | [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT) | seule dépendance obligatoire |
 | Projet | XcodeGen (`project.yml`) | pas de `.xcodeproj` versionné |
@@ -778,7 +778,7 @@ Latch les donne à `openvpn` par son interface de pilotage.
 ### Binaire embarqué
 
 `Scripts/build-openvpn.sh` compile `openvpn` 2.6, version figée, avec OpenSSL,
-LZO et LZ4 liés statiquement, pour arm64 et x86_64. Le binaire est placé dans
+LZO et LZ4 liés statiquement, pour arm64. Le binaire est placé dans
 `Latch.app/Contents/MacOS/openvpn`, à côté du script DNS
 `Latch.app/Contents/Resources/latch-vpn-dns.sh`. Les deux sont signés avec le
 bundle.

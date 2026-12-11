@@ -3,6 +3,7 @@
 <p align="center">
   <img alt="statut : bêta" src="https://img.shields.io/badge/statut-b%C3%AAta-D97757">
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-8FB09A">
+  <img alt="Apple Silicon" src="https://img.shields.io/badge/Mac-Apple%20Silicon-8FB09A">
   <img alt="licence MIT" src="https://img.shields.io/badge/licence-MIT-C89B6A">
 </p>
 
@@ -236,7 +237,11 @@ aucun `sshpass`, aucune installation silencieuse.
 
 ## Prérequis
 
-- macOS 14 ou plus récent
+- macOS 14 ou plus récent, sur un **Mac Apple Silicon** (M1 et suivants).
+  Latch n'est pas compilé pour les Mac Intel : ni l'application, ni le
+  `mosh-client` et l'`openvpn` qu'elle embarque. Sur un Mac Intel encore
+  équipé d'une version précédente, la mise à jour automatique ne propose pas
+  les versions qui ne s'y lanceraient pas.
 - Xcode 16 ou plus récent, avec la chaîne d'outils Metal
   (`xcodebuild -downloadComponent MetalToolchain`) — SwiftTerm embarque un
   shader Metal, et depuis Xcode 26 ce composant se télécharge à part
@@ -404,7 +409,7 @@ canal de distribution.
 Pour une compilation locale, produisez-le une fois et posez-le dans `Vendor/` :
 
 ```bash
-Scripts/build-mosh-client.sh Vendor arm64 x86_64
+Scripts/build-mosh-client.sh Vendor arm64
 ```
 
 La compilation suivante l'embarquera et le signera toute seule. Sans lui, Latch

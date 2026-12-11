@@ -15,7 +15,7 @@
 #   Scripts/build-mosh-client.sh <répertoire-de-sortie> [arch…]
 #
 # Exemple :
-#   Scripts/build-mosh-client.sh build/mosh arm64 x86_64
+#   Scripts/build-mosh-client.sh build/mosh arm64
 #
 set -euo pipefail
 
