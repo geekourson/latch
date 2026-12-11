@@ -61,6 +61,13 @@ final class TmuxViewCommandTests: XCTestCase {
                        "tmux new -A -s api ';' set-option -t api -F @latch-client '#{client_tty}'")
     }
 
+    /// Une vue est un client tmux comme un autre : elle déclare les liens.
+    func testAViewDeclaresHyperlinks() throws {
+        var view = shortcut(.local)
+        view.connection.declaresHyperlinks = true
+        XCTAssertTrue(try CommandBuilder.build(view).hasPrefix("tmux -T hyperlinks new -A -s "))
+    }
+
     /// La vue n'est jamais persistée.
     func testAViewIsNotSaved() throws {
         let data = try JSONEncoder().encode(shortcut(.local))

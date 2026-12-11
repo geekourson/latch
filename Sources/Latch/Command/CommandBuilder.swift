@@ -188,7 +188,11 @@ enum CommandBuilder {
             return viewInvocation(connection, view: view, toolPaths: toolPaths)
         }
         var parts = [resolve("tmux", in: toolPaths)]
-        if connection.controlMode { parts.append("-CC") }
+        if connection.controlMode {
+            parts.append("-CC")
+        } else {
+            parts += clientFeatures(connection)
+        }
         parts += ["new", "-A", "-s", ShellQuoting.quoted(connection.tmuxSession)]
 
         if let directory = connection.workingDirectory?.trimmingCharacters(in: .whitespaces),
@@ -203,6 +207,35 @@ enum CommandBuilder {
             parts += clientReport(session: connection.tmuxSession)
         }
         return parts.joined(separator: " ")
+    }
+
+    /// `-T hyperlinks` : une option du client, pas du serveur. Elle ne vaut
+    /// que pour ce terminal, ne touche pas la configuration de tmux sur
+    /// l'hôte et n'a rien à défaire au détachement.
+    private static func clientFeatures(_ connection: Connection) -> [String] {
+        connection.declaresHyperlinks ? ["-T", "hyperlinks"] : []
+    }
+
+    /// tmux sait transmettre les liens OSC 8 depuis la 3.4. `-T` existe depuis
+    /// la 3.2, mais une version plus ancienne refuserait l'option et la
+    /// session ne s'ouvrirait pas : dans le doute — version inconnue ou
+    /// illisible —, on s'abstient.
+    ///
+    /// Formats rencontrés : `3.4`, `3.3a`, `3.7c`, `next-3.6`, `openbsd-7.5`,
+    /// `master`.
+    static func tmuxSupportsHyperlinks(version: String?) -> Bool {
+        guard var text = version?.trimmingCharacters(in: .whitespaces), !text.isEmpty else {
+            return false
+        }
+        if text == "master" { return true }
+        if text.hasPrefix("next-") { text.removeFirst("next-".count) }
+        let numbers = text.split(separator: ".").prefix(2).map { part in
+            Int(part.prefix(while: \.isNumber))
+        }
+        guard numbers.count == 2, let major = numbers[0], let minor = numbers[1] else {
+            return false
+        }
+        return (major, minor) >= (3, 4)
     }
 
     /// L'option où le terminal laisse son nom de client — son tty, côté hôte.
@@ -228,8 +261,8 @@ enum CommandBuilder {
         _ connection: Connection, view: TmuxView, toolPaths: [String: String] = [:]
     ) -> String {
         let name = ShellQuoting.quoted(view.name)
-        var parts = [
-            resolve("tmux", in: toolPaths), "new", "-A", "-s", name,
+        var parts = [resolve("tmux", in: toolPaths)] + clientFeatures(connection) + [
+            "new", "-A", "-s", name,
             "-t", ShellQuoting.quoted(connection.tmuxSession),
             "';'", "set-option", "-t", name, "destroy-unattached", "on",
             "';'", "set-option", "-t", name, "mouse", "on",

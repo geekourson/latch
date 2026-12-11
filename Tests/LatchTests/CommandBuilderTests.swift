@@ -139,6 +139,39 @@ final class CommandBuilderTests: XCTestCase {
         XCTAssertEqual(command, #"ssh -t alex "tmux -CC new -A -s api""#)
     }
 
+    // MARK: - Liens OSC 8
+
+    /// Sans `-T hyperlinks`, tmux retire les liens de ce qu'il redessine : un
+    /// lien Markdown de Claude Code s'affiche, mais ⌘-clic n'ouvre rien.
+    func testTheClientDeclaresHyperlinks() throws {
+        var linked = shortcut(transport: .ssh)
+        linked.connection.declaresHyperlinks = true
+        XCTAssertEqual(try CommandBuilder.build(linked), #"ssh -t alex "tmux -T hyperlinks new -A -s api""#)
+
+        var local = shortcut(transport: .local)
+        local.connection.declaresHyperlinks = true
+        XCTAssertEqual(try CommandBuilder.build(local), "tmux -T hyperlinks new -A -s api")
+    }
+
+    func testHyperlinksAreNotDeclaredByDefault() throws {
+        XCTAssertEqual(try CommandBuilder.build(shortcut(transport: .local)), "tmux new -A -s api")
+    }
+
+    func testControlModeDeclaresNoHyperlinks() throws {
+        var control = shortcut(transport: .ssh, controlMode: true)
+        control.connection.declaresHyperlinks = true
+        XCTAssertEqual(try CommandBuilder.build(control), #"ssh -t alex "tmux -CC new -A -s api""#)
+    }
+
+    func testHyperlinksNeedTmux34() {
+        for version in ["3.4", "3.5a", "3.7c", "4.0", "next-3.6", "master"] {
+            XCTAssertTrue(CommandBuilder.tmuxSupportsHyperlinks(version: version), version)
+        }
+        for version in [nil, "", "3.3a", "3.2", "2.9", "openbsd-7.5", "inconnue"] {
+            XCTAssertFalse(CommandBuilder.tmuxSupportsHyperlinks(version: version), version ?? "nil")
+        }
+    }
+
     // MARK: - Fenêtres
 
     /// Les fenêtres naissent depuis la fenêtre 0, jamais d'un `\;` enchaîné sur

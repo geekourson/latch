@@ -207,6 +207,8 @@ final class AppState: ObservableObject {
         // Une vue ne crée rien : ni fenêtre déclarée, ni commande initiale.
         var launched = shortcut
         launched.connection.reportsClient = true
+        launched.connection.declaresHyperlinks =
+            CommandBuilder.tmuxSupportsHyperlinks(version: probe?.tmuxVersion)
         if let view {
             launched.connection.view = view
             launched.windows = []

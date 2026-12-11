@@ -86,6 +86,12 @@ struct Connection: Codable, Equatable {
     /// Le terminal note son nom de client tmux dans la session (`@latch-client`),
     /// pour que Latch puisse ensuite agir sur lui seul. Jamais persisté.
     var reportsClient = false
+    /// Le terminal annonce à tmux qu'il sait afficher les liens OSC 8
+    /// (`tmux -T hyperlinks`). Sans cela, tmux les retire de ce qu'il
+    /// redessine : `xterm*` ne les déclare pas dans ses `terminal-features`
+    /// par défaut. Décidé au lancement d'après la version de tmux de l'hôte,
+    /// jamais persisté.
+    var declaresHyperlinks = false
 }
 
 /// Une session groupée avec celle du raccourci : les mêmes fenêtres, les mêmes
