@@ -79,3 +79,62 @@ enum Keychain {
         return SecItemCopyMatching(request as CFDictionary, nil) == errSecSuccess
     }
 }
+
+// MARK: - VPN (§16)
+
+/// Les secrets d'un VPN : mot de passe et phrase de passe de la clé. Rangés
+/// comme mots de passe génériques sous un service propre à Latch, un compte
+/// par VPN — `<id>` pour le mot de passe, `<id>.key` pour la clé.
+extension Keychain {
+
+    static let vpnService = "app.latch.Latch.vpn"
+
+    enum VPNSecret {
+        case password, privateKey
+
+        func account(for vpn: UUID) -> String {
+            switch self {
+            case .password: return vpn.uuidString
+            case .privateKey: return vpn.uuidString + ".key"
+            }
+        }
+    }
+
+    private static func vpnQuery(_ account: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: vpnService,
+            kSecAttrAccount as String: account,
+        ]
+    }
+
+    static func secret(_ kind: VPNSecret, of vpn: UUID) -> String? {
+        var request = vpnQuery(kind.account(for: vpn))
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func store(_ value: String, as kind: VPNSecret, of vpn: UUID, label: String) throws {
+        let request = vpnQuery(kind.account(for: vpn))
+        let payload = Data(value.utf8)
+        let update = SecItemUpdate(request as CFDictionary, [kSecValueData as String: payload] as CFDictionary)
+        if update == errSecSuccess { return }
+        guard update == errSecItemNotFound else { throw KeychainError.failed(status: update) }
+
+        var creation = request
+        creation[kSecValueData as String] = payload
+        creation[kSecAttrLabel as String] = "Latch — VPN \(label)"
+        let status = SecItemAdd(creation as CFDictionary, nil)
+        guard status == errSecSuccess else { throw KeychainError.failed(status: status) }
+    }
+
+    @discardableResult
+    static func remove(_ kind: VPNSecret, of vpn: UUID) -> Bool {
+        SecItemDelete(vpnQuery(kind.account(for: vpn)) as CFDictionary) == errSecSuccess
+    }
+}

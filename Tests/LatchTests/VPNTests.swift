@@ -137,6 +137,9 @@ final class OpenVPNManagementTests: XCTestCase {
         XCTAssertEqual(OpenVPNManagement.parse(">STATE:1,RECONNECTING,ping-restart,,"),
                        .state(.reconnecting, detail: "ping-restart"))
         XCTAssertEqual(OpenVPNManagement.parse(">STATE:1,NOUVEAU,,"), .state(.unknown, detail: ""))
+        XCTAssertEqual(OpenVPNManagement.parse("1700000000,CONNECTED,SUCCESS,10.8.0.2,1.2.3.4"),
+                       .state(.connected, detail: "SUCCESS"), "réponse à la commande « state »")
+        XCTAssertEqual(OpenVPNManagement.parse("1700000000,I,un message"), .other("1700000000,I,un message"))
     }
 
     func testHoldAndLog() {
@@ -259,7 +262,7 @@ final class VPNLaunchTests: XCTestCase {
         )
         let support = root.appendingPathComponent("support d'app").path
         let run = root.appendingPathComponent("run").path
-        let command = VPNLaunch.rootCommand(payload, supportDirectory: support, runDirectory: run)
+        let command = VPNLaunch.rootCommand(payload, supportDirectory: support, runDirectory: run, socketWaitSteps: 1)
         let output = try ShellHarness.run("( \(command) ); echo \"status=$?\"", prependingToPath: stubs)
 
         let arguments = (try? Data(contentsOf: argumentsFile)).map {
@@ -302,6 +305,8 @@ final class VPNLaunchTests: XCTestCase {
     func testTheAppleScriptEscapesTheCommand() {
         XCTAssertEqual(VPNLaunch.appleScript(for: "echo \"a\\b\"\nls"),
                        #"do shell script "echo \"a\\b\"\nls" with administrator privileges"#)
+        XCTAssertEqual(VPNLaunch.appleScript(for: "id", prompt: "VPN « \"Bureau\" »"),
+                       #"do shell script "id" with prompt "VPN « \"Bureau\" »" with administrator privileges"#)
     }
 }
 
@@ -415,5 +420,189 @@ final class VPNDNSScriptTests: XCTestCase {
     func testAnUnexpectedInterfaceIsIgnored() throws {
         XCTAssertEqual(try run("script_type=down dev='utun5/../../Global'"), "")
         XCTAssertEqual(try run("script_type=up dev=en0 foreign_option_1='dhcp-option DNS 1.1.1.1'"), "")
+    }
+}
+
+/// Un faux openvpn : un socket Unix qui note ce qu'il reçoit et répond ce
+/// qu'on lui dicte.
+final class FakeManagementServer {
+    let path = "/tmp/lvpn-\(UUID().uuidString.prefix(8)).sock"
+    private var listener: Int32 = -1
+    private var connection: Int32 = -1
+    private let lock = NSLock()
+    private var received: [String] = []
+    private var pending = ""
+
+    init() throws {
+        listener = socket(AF_UNIX, SOCK_STREAM, 0)
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes); $0[bytes.count] = 0 }
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard bound == 0, listen(listener, 1) == 0 else { throw NSError(domain: "fake", code: Int(errno)) }
+        Thread.detachNewThread { [weak self] in self?.serve() }
+    }
+
+    deinit {
+        if connection >= 0 { close(connection) }
+        close(listener)
+        unlink(path)
+    }
+
+    private func serve() {
+        let fd = accept(listener, nil, nil)
+        guard fd >= 0 else { return }
+        lock.withLock { connection = fd }
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while true {
+            let count = read(fd, &buffer, buffer.count)
+            guard count > 0 else { return }
+            lock.withLock {
+                pending += String(decoding: buffer[0..<count], as: UTF8.self)
+                while let newline = pending.firstIndex(of: "\n") {
+                    received.append(String(pending[..<newline]))
+                    pending.removeSubrange(...newline)
+                }
+            }
+        }
+    }
+
+    func say(_ line: String) {
+        let fd = lock.withLock { connection }
+        let data = Array((line + "\n").utf8)
+        _ = data.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+    }
+
+    func hangUp() {
+        lock.withLock {
+            if connection >= 0 { close(connection) }
+            connection = -1
+        }
+    }
+
+    var lines: [String] { lock.withLock { received } }
+
+    /// Attend qu'une ligne arrive, jusqu'à deux secondes.
+    func waitFor(_ line: String) async -> Bool {
+        for _ in 0..<200 {
+            if lines.contains(line) { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
+    }
+}
+
+@MainActor
+private final class ScriptedPrompter: VPNPrompting {
+    var answers: [String]
+    private(set) var questions: [VPNQuestion] = []
+    init(_ answers: [String]) { self.answers = answers }
+    func ask(_ question: VPNQuestion) -> (value: String, save: Bool)? {
+        questions.append(question)
+        guard !answers.isEmpty else { return nil }
+        return (answers.removeFirst(), false)
+    }
+}
+
+@MainActor
+final class VPNControllerTests: XCTestCase {
+
+    private func controller(for server: FakeManagementServer, answers: [String]) -> (VPNController, ScriptedPrompter) {
+        let controller = VPNController()
+        controller.socketPath = { _ in server.path }
+        let prompter = ScriptedPrompter(answers)
+        controller.prompter = prompter
+        return (controller, prompter)
+    }
+
+    /// Un tunnel retrouvé : Latch s'y attache, répond à la demande
+    /// d'identifiants et rend la main une fois connecté.
+    func testAnsweringCredentialsUntilConnected() async throws {
+        let server = try FakeManagementServer()
+        let (controller, prompter) = controller(for: server, answers: [#"mot "de" passe"#])
+        let vpn = VPN(name: "Bureau", configPath: "/inutile.ovpn", username: "alice")
+
+        let connected = Task { try await controller.ensureConnected(vpn) }
+        let enabled = await server.waitFor(OpenVPNManagement.enableState)
+        XCTAssertTrue(enabled)
+        server.say(">HOLD:Waiting for hold release:0")
+        let released = await server.waitFor(OpenVPNManagement.releaseHold)
+        XCTAssertTrue(released)
+
+        server.say(">PASSWORD:Need 'Auth' username/password")
+        let answered = await server.waitFor(#"password "Auth" "mot \"de\" passe""#)
+        XCTAssertTrue(answered)
+        XCTAssertTrue(server.lines.contains(#"username "Auth" "alice""#))
+        XCTAssertEqual(prompter.questions.first?.secure, true)
+
+        server.say(">STATE:1700000000,CONNECTED,SUCCESS,10.8.0.2,1.2.3.4,1194,,")
+        try await connected.value
+        XCTAssertEqual(controller.status(of: vpn.id), .connected)
+
+        controller.disconnect(vpn.id)
+        let terminated = await server.waitFor(OpenVPNManagement.terminate)
+        XCTAssertTrue(terminated)
+    }
+
+    /// Annuler la question coupe le tunnel au lieu de le laisser attendre.
+    func testCancellingTheQuestionStopsTheTunnel() async throws {
+        let server = try FakeManagementServer()
+        let (controller, _) = controller(for: server, answers: [])
+        let vpn = VPN(name: "Bureau", configPath: "/inutile.ovpn", username: "alice")
+
+        let connected = Task { try await controller.ensureConnected(vpn) }
+        _ = await server.waitFor(OpenVPNManagement.enableState)
+        server.say(">PASSWORD:Need 'Auth' username/password")
+        do {
+            try await connected.value
+            XCTFail("la montée aurait dû échouer")
+        } catch {
+            XCTAssertEqual(error as? VPNError, .cancelled)
+        }
+        let terminated = await server.waitFor(OpenVPNManagement.terminate)
+        XCTAssertTrue(terminated)
+    }
+
+    /// openvpn qui disparaît fait échouer l'attente, avec sa dernière ligne.
+    func testAVanishingTunnelFailsTheWait() async throws {
+        let server = try FakeManagementServer()
+        let (controller, _) = controller(for: server, answers: [])
+        let vpn = VPN(name: "Bureau", configPath: "/inutile.ovpn")
+
+        let connected = Task { try await controller.ensureConnected(vpn) }
+        _ = await server.waitFor(OpenVPNManagement.enableState)
+        server.say(">LOG:1700000000,F,Cannot resolve host address: vpn.example.com")
+        try await Task.sleep(for: .milliseconds(100))
+        server.hangUp()
+        do {
+            try await connected.value
+            XCTFail("la montée aurait dû échouer")
+        } catch {
+            XCTAssertEqual(error as? VPNError, .stopped("Cannot resolve host address: vpn.example.com"))
+        }
+    }
+
+    func testTheLastTerminalCutsTheTunnelAfterTheGracePeriod() async throws {
+        let server = try FakeManagementServer()
+        let (controller, _) = controller(for: server, answers: [])
+        controller.gracePeriod = .milliseconds(100)
+        let vpn = VPN(name: "Bureau", configPath: "/inutile.ovpn")
+
+        let connected = Task { try await controller.ensureConnected(vpn) }
+        _ = await server.waitFor(OpenVPNManagement.enableState)
+        server.say("1700000000,CONNECTED,SUCCESS,10.8.0.2,1.2.3.4")
+        try await connected.value
+
+        let session = UUID()
+        controller.retain(vpn.id, by: session)
+        controller.release(session: session)
+        let terminated = await server.waitFor(OpenVPNManagement.terminate)
+        XCTAssertTrue(terminated)
     }
 }

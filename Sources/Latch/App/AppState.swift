@@ -94,6 +94,9 @@ final class AppState: ObservableObject {
     /// Le serveur MCP qui expose Latch à Claude Code (§10).
     let mcp = MCPServer()
 
+    /// Les tunnels OpenVPN des hôtes qui en exigent un (§16).
+    let vpn = VPNController()
+
     private var cancellables = Set<AnyCancellable>()
 
     /// Les terminaux cachés que tmux ne consulte plus pour la taille de leurs
@@ -129,6 +132,11 @@ final class AppState: ObservableObject {
 
         mcp.host = self
         mcp.start()
+
+        vpn.objectWillChange
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        vpn.adoptRunningTunnels(store.vpns)
     }
 
     // MARK: - Veille et réveil (§8)
@@ -160,8 +168,40 @@ final class AppState: ObservableObject {
 
     /// Au réveil, chaque onglet regarde si son process a survécu. S'il est
     /// vivant, rien à faire ; sinon il relance exactement la même commande.
+    ///
+    /// Les VPN passent d'abord (§16) : openvpn se reconnecte seul, mais un
+    /// terminal relancé avant lui échouerait sur un hôte injoignable.
     func reconnectAll() {
-        tabs.forEach { $0.systemDidWake() }
+        let vpns = vpn.vpnsInUse()
+        guard !vpns.isEmpty else {
+            tabs.forEach { $0.systemDidWake() }
+            return
+        }
+        Task {
+            for tunnel in vpns {
+                do {
+                    try await vpn.ensureConnected(tunnel)
+                } catch {
+                    errorMessage = "VPN « \(tunnel.name) » : \(error.localizedDescription)"
+                }
+            }
+            tabs.forEach { $0.systemDidWake() }
+        }
+    }
+
+    /// Monte le VPN de l'hôte s'il en a un (§16). Rend `false` — et dit
+    /// pourquoi — s'il n'a pas pu l'être : il est inutile d'aller plus loin.
+    private func ensureVPN(for shortcut: Shortcut) async -> Bool {
+        guard shortcut.connection.transport.isRemote,
+              let tunnel = store.vpn(forHost: shortcut.connection.host)
+        else { return true }
+        do {
+            try await vpn.ensureConnected(tunnel)
+            return true
+        } catch {
+            errorMessage = "VPN « \(tunnel.name) » : \(error.localizedDescription)"
+            return false
+        }
     }
 
     var selectedTab: TerminalSession? {
@@ -188,9 +228,12 @@ final class AppState: ObservableObject {
             // Un terminal terminé ne se rouvrait plus : le clic montrait son
             // cadavre. Il relance la même commande — `new -A` recrée la
             // session si l'hôte l'a perdue.
-            if existing.hasEnded { existing.reconnectNow() }
+            if existing.hasEnded, await ensureVPN(for: shortcut) { existing.reconnectNow() }
             return existing
         }
+
+        // Avant la sonde : elle aussi passe par le tunnel.
+        guard await ensureVPN(for: shortcut) else { return nil }
 
         if shortcut.connection.transport.isRemote,
            let server = store.server(forAlias: shortcut.connection.host) {
@@ -235,6 +278,10 @@ final class AppState: ObservableObject {
                 notice: plan.notice
             )
             attachStoredPassword(to: session)
+            if shortcut.connection.transport.isRemote,
+               let tunnel = store.vpn(forHost: shortcut.connection.host) {
+                vpn.retain(tunnel.id, by: session.id)
+            }
             add(session, in: zoneID)
             followHooks(on: shortcut.connection.host)
             // Une vue a déjà sa souris, posée par sa propre commande.
@@ -822,12 +869,14 @@ final class AppState: ObservableObject {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
         tabs[index].terminate()
         tabs.remove(at: index)
+        vpn.release(session: tabID)
         layout.clear(sessionID: tabID)
         pruneHookStreams()
     }
 
     func closeAll() {
         tabs.forEach { $0.terminate() }
+        tabs.forEach { vpn.release(session: $0.id) }
         tabs.removeAll()
         resetLayout()
         pruneHookStreams()

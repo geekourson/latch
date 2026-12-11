@@ -56,7 +56,8 @@ enum VPNLaunch {
     static func rootCommand(
         _ payload: Payload,
         supportDirectory: String = VPNLaunch.supportDirectory,
-        runDirectory: String = VPNLaunch.runDirectory
+        runDirectory: String = VPNLaunch.runDirectory,
+        socketWaitSteps: Int = 50
     ) -> String {
         let id = payload.vpnID.uuidString.lowercased()
         let support = ShellQuoting.singleQuoted(supportDirectory)
@@ -77,12 +78,14 @@ enum VPNLaunch {
         install -o root -g wheel -m 755 \(ShellQuoting.singleQuoted(payload.bundledDNSScript)) "$D/latch-vpn-dns.sh"
         [ "$(shasum -a 256 "$D/openvpn" | cut -d' ' -f1)" = \(ShellQuoting.singleQuoted(payload.openVPNSHA256.lowercased())) ] || exit \(modifiedBinaryStatus)
         [ "$(shasum -a 256 "$D/latch-vpn-dns.sh" | cut -d' ' -f1)" = \(ShellQuoting.singleQuoted(payload.dnsScriptSHA256.lowercased())) ] || exit \(modifiedBinaryStatus)
-        umask 077
         rm -f "$D/vpn/\(id).ovpn"
+        (
+        umask 077
         cat > "$D/vpn/\(id).ovpn" <<'\(delimiter)'
         \(config)\(delimiter)
+        )
         rm -f "$R/\(id).sock"
-        exec "$D/openvpn" --config "$D/vpn/\(id).ovpn" \\
+        "$D/openvpn" --config "$D/vpn/\(id).ovpn" \\
           --daemon latch-vpn-\(id) \\
           --writepid "$R/\(id).pid" \\
           --management "$R/\(id).sock" unix \\
@@ -91,6 +94,15 @@ enum VPNLaunch {
           --auth-retry interact \\
           --script-security 2 \\
           --up "$D/latch-vpn-dns.sh" --down "$D/latch-vpn-dns.sh" --up-restart
+        # openvpn s'est détaché. Son socket naît avec les droits de root : on
+        # le donne à l'utilisateur, seul à pouvoir s'y connecter. openvpn
+        # vérifie en plus l'identité de qui s'y connecte.
+        i=0
+        while [ ! -S "$R/\(id).sock" ] && [ $i -lt \(socketWaitSteps) ]; do sleep 0.1; i=$((i + 1)); done
+        if [ -S "$R/\(id).sock" ]; then
+          chown \(ShellQuoting.singleQuoted(payload.user)) "$R/\(id).sock"
+          chmod 700 "$R/\(id).sock"
+        fi
         """
     }
 
@@ -109,10 +121,16 @@ enum VPNLaunch {
     }
 
     /// Le script AppleScript qui fait apparaître la fenêtre d'administration
-    /// de macOS et exécute la commande en root.
-    static func appleScript(for command: String) -> String {
+    /// de macOS et exécute la commande en root. `prompt` est le texte de la
+    /// fenêtre : il dit pourquoi Latch demande les droits.
+    static func appleScript(for command: String, prompt: String? = nil) -> String {
+        let withPrompt = prompt.map { " with prompt \"\(appleScriptEscaped($0))\"" } ?? ""
+        return "do shell script \"\(appleScriptEscaped(command))\"\(withPrompt) with administrator privileges"
+    }
+
+    private static func appleScriptEscaped(_ text: String) -> String {
         var escaped = ""
-        for character in command {
+        for character in text {
             switch character {
             case "\\": escaped += "\\\\"
             case "\"": escaped += "\\\""
@@ -120,6 +138,6 @@ enum VPNLaunch {
             default: escaped.append(character)
             }
         }
-        return "do shell script \"\(escaped)\" with administrator privileges"
+        return escaped
     }
 }

@@ -95,6 +95,14 @@ enum OpenVPNManagement {
         if line.hasPrefix("ERROR:") {
             return .error(line.dropFirst("ERROR:".count).trimmingCharacters(in: .whitespaces))
         }
+        // Réponse à la commande `state` : `horodatage,ÉTAT,…`, sans préfixe.
+        if line.first?.isNumber == true {
+            let fields = line.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+            if fields.count >= 2, let state = TunnelState(rawValue: fields[1]) {
+                return .state(state, detail: fields.count > 2 ? fields[2] : "")
+            }
+            return .other(line)
+        }
         guard line.hasPrefix(">"), let colon = line.firstIndex(of: ":") else {
             return .other(line)
         }
@@ -221,5 +229,7 @@ enum OpenVPNManagement {
     static let enableState = "state on"
     static let enableLog = "log on"
     static let releaseHold = "hold release"
+    /// L'état courant, une fois : utile pour un tunnel qu'on retrouve.
+    static let currentState = "state"
     static let terminate = "signal SIGTERM"
 }
