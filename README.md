@@ -235,6 +235,34 @@ ouvre un terminal sur l'hôte et y **écrit** la commande sans appuyer sur Entr�
 pour que le mot de passe `sudo` soit tapé dans un vrai TTY. Aucun `sudo -S`,
 aucun `sshpass`, aucune installation silencieuse.
 
+### Le VPN se monte avant la connexion
+
+Un hôte joignable seulement à travers un VPN se rattache à un profil OpenVPN
+(`.ovpn`), ajouté dans les Réglages puis choisi depuis le menu du serveur dans
+la barre latérale. Avant toute connexion à cet hôte, Latch monte le tunnel
+lui-même, avec un `openvpn` embarqué : rien à installer.
+
+- **Une fenêtre d'administration de macOS par montée**, au nom de Latch.
+  Ensuite, tout passe par le socket de pilotage d'openvpn, réservé à votre
+  utilisateur : identifiants, état, coupure. Au réveil du Mac, openvpn se
+  reconnecte seul, sans redemander le mot de passe.
+- **Les identifiants viennent du trousseau**, saisis à la première connexion
+  et rangés seulement une fois acceptés. Les codes à usage unique sont
+  demandés à chaque fois, jamais gardés.
+- **Le tunnel est partagé** par tous les terminaux des serveurs qui
+  l'utilisent, et coupé 30 secondes après la fermeture du dernier.
+- **Le DNS suit** : si le serveur VPN pousse des domaines, seuls ces domaines
+  passent par son DNS.
+
+Ce qui tourne en root est verrouillé. `openvpn` et le script DNS sont copiés
+dans `/Library/Application Support/app.latch.Latch/`, qui appartient à root, et
+vérifiés sur ces copies contre les sommes scellées par la signature de
+l'application. Le profil est relu à chaque montée : toute directive capable
+d'exécuter du code (`up`, `plugin`, `script-security`…) le fait refuser, avec
+la ligne en cause, et les fichiers qu'il référence sont intégrés par Latch, si
+bien que root n'ouvre aucun chemin choisi par le profil. Le détail est dans le
+[§16 de la SPEC](SPEC.md).
+
 ## Prérequis
 
 - macOS 14 ou plus récent, sur un **Mac Apple Silicon** (M1 et suivants).
@@ -416,6 +444,25 @@ La compilation suivante l'embarquera et le signera toute seule. Sans lui, Latch
 retombe sur le `mosh` du système s'il est installé, et le dit dans la barre
 d'état ; sans mosh nulle part, le panneau d'amélioration propose
 `brew install mosh` et le transport ssh reste disponible.
+
+### OpenVPN et la GPLv2
+
+Les binaires publiés embarquent **OpenVPN 2.6.23** dans
+`Latch.app/Contents/MacOS/openvpn`, compilé avec OpenSSL 3.5 (LTS), LZO et LZ4
+liés statiquement : il ne dépend que de bibliothèques du système. OpenVPN est
+sous **GPL-2.0** ; comme pour mosh, chaque release publie les sources exactes
+d'OpenVPN et de ses dépendances, le script qui les a compilées
+([`Scripts/build-openvpn.sh`](Scripts/build-openvpn.sh)) et leurs sommes de
+contrôle.
+
+Pour une compilation locale :
+
+```bash
+Scripts/build-openvpn.sh Vendor arm64
+```
+
+La compilation suivante l'embarque, le signe et écrit ses sommes dans
+l'`Info.plist`. Sans lui, un VPN ne peut pas être monté et Latch le dit.
 
 ## Distribution
 

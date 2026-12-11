@@ -112,6 +112,18 @@ private struct ServerSection: View {
 
     private var shortcutCount: Int { app.store.shortcuts(for: server).count }
 
+    /// Le VPN à monter avant de joindre cet hôte (§16).
+    private var vpnBinding: Binding<UUID?> {
+        Binding(
+            get: { server.vpnID },
+            set: { id in
+                var updated = server
+                updated.vpnID = id
+                app.store.update(updated)
+            }
+        )
+    }
+
     /// Retirer un serveur ne touche **rien** sur la machine distante : ni les
     /// sessions tmux, ni les clés, ni les hooks. C'est une entrée de la barre
     /// latérale qui disparaît, et rien d'autre — les orphelines n'ont donc pas
@@ -147,6 +159,9 @@ private struct ServerSection: View {
                 }
 
                 Spacer(minLength: 0)
+                if let vpn = app.store.vpn(id: server.vpnID) {
+                    VPNBadge(vpn: vpn, status: app.vpn.status(of: vpn.id))
+                }
                 if needsUpgrade {
                     Button {
                         app.upgradingTarget = .server(server)
@@ -165,6 +180,16 @@ private struct ServerSection: View {
                     Task { await app.store.probe(serverID: server.id, force: true) }
                 }
                 Button("Améliorer cet hôte…") { app.upgradingTarget = .server(server) }
+                Divider()
+                Picker("VPN", selection: vpnBinding) {
+                    Text("Aucun").tag(UUID?.none)
+                    ForEach(app.store.vpns) { vpn in
+                        Text(vpn.name).tag(UUID?.some(vpn.id))
+                    }
+                }
+                if app.store.vpns.isEmpty {
+                    Text("Les VPN s'ajoutent dans les Réglages.")
+                }
                 Divider()
                 Button("Nouvelle session ici") { app.newShortcut(host: server.sshAlias) }
                 Divider()
@@ -712,5 +737,29 @@ private struct EmptySidebar: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 8)
+    }
+}
+
+// MARK: - VPN (§16)
+
+/// Le bouclier d'un serveur derrière un VPN, coloré selon l'état du tunnel.
+private struct VPNBadge: View {
+    let vpn: VPN
+    let status: VPNController.Status
+
+    var body: some View {
+        Image(systemName: "lock.shield")
+            .font(.system(size: 10))
+            .foregroundStyle(color)
+            .help(String(format: localized("VPN « %@ »"), vpn.name))
+    }
+
+    private var color: Color {
+        switch status {
+        case .connected: return .latchSuccess
+        case .failed: return .latchAttention
+        case .idle: return .latchTextFaint
+        case .authorizing, .connecting: return .latchPending
+        }
     }
 }

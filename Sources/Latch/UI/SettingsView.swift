@@ -50,6 +50,8 @@ struct SettingsView: View {
                     .foregroundStyle(Color.latchTextFaint)
             }
 
+            VPNSettingsSection()
+
             Section("Repères") {
                 LegendView()
             }

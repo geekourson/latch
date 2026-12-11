@@ -321,3 +321,27 @@
 "Déplacer %@ au-dessus" = "Move %@ above";
 "Déplacer %@ en dessous" = "Move %@ below";
 "Zone verrouillée : déverrouille-la, ou dépose sur un bord." = "Locked zone: unlock it, or drop on an edge.";
+
+/* VPN (SPEC §16) */
+"Ajouter un profil OpenVPN…" = "Add an OpenVPN profile…";
+"Un VPN se rattache à un serveur, depuis son menu dans la barre latérale. Latch le monte avant toute connexion à cet hôte, avec la fenêtre d'administration de macOS, et le coupe quand plus aucun terminal ne s'en sert." = "A VPN is attached to a server from its menu in the sidebar. Latch brings it up before any connection to that host, through macOS's administrator window, and tears it down once no terminal uses it any more.";
+"Profil refusé : %@." = "Profile refused: %@.";
+"Identifiant" = "Username";
+"Utilisé par : %@" = "Used by: %@";
+"Couper" = "Disconnect";
+"Oublier le mot de passe" = "Forget the password";
+"Retirer le VPN « %@ » ?" = "Remove the VPN “%@”?";
+"Les serveurs qui l'utilisent redeviennent joignables directement. Le profil .ovpn n'est pas supprimé." = "Servers using it are reached directly again. The .ovpn profile is not deleted.";
+"arrêté" = "stopped";
+"autorisation demandée…" = "authorisation requested…";
+"connecté" = "connected";
+"Aucun" = "None";
+"Les VPN s'ajoutent dans les Réglages." = "VPNs are added in Settings.";
+"VPN « %@ »" = "VPN “%@”";
+"Continuer" = "Continue";
+"Garder dans le trousseau" = "Keep in the keychain";
+"Identifiant du VPN" = "VPN username";
+"Mot de passe de %@" = "Password for %@";
+"Phrase de passe de la clé privée" = "Private key passphrase";
+"Secret demandé : %@" = "Secret requested: %@";
+"Latch doit monter le VPN « %@ »." = "Latch needs to bring up the VPN “%@”.";

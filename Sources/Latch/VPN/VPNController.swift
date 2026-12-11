@@ -67,16 +67,6 @@ final class VPNController: ObservableObject {
         case connecting(String)
         case connected
         case failed(String)
-
-        var label: String {
-            switch self {
-            case .idle: return "arrêté"
-            case .authorizing: return "autorisation demandée…"
-            case .connecting(let step): return step.isEmpty ? "connexion…" : "connexion… (\(step))"
-            case .connected: return "connecté"
-            case .failed(let message): return "échec : \(message)"
-            }
-        }
     }
 
     @Published private(set) var statuses: [VPN.ID: Status] = [:]
@@ -191,7 +181,7 @@ final class VPNController: ObservableObject {
         )
         let source = VPNLaunch.appleScript(
             for: VPNLaunch.rootCommand(payload),
-            prompt: "Latch doit monter le VPN « \(vpn.name) »."
+            prompt: String(format: localized("Latch doit monter le VPN « %@ »."), vpn.name)
         )
 
         // Laisse la barre latérale afficher « autorisation demandée » avant
@@ -362,14 +352,15 @@ final class VPNController: ObservableObject {
             var username = vpn.username ?? ""
             if username.isEmpty {
                 guard let typed = prompter.ask(VPNQuestion(
-                    title: vpn.name, message: "Identifiant du VPN", secure: false, offerToSave: false
+                    title: vpn.name, message: localized("Identifiant du VPN"), secure: false, offerToSave: false
                 )) else { return fail(id, VPNError.cancelled, stop: true) }
                 username = typed.value
             }
             var password = Keychain.secret(.password, of: id)
             if password == nil {
                 guard let typed = prompter.ask(VPNQuestion(
-                    title: vpn.name, message: "Mot de passe de \(username)", secure: true, offerToSave: true
+                    title: vpn.name, message: String(format: localized("Mot de passe de %@"), username),
+                    secure: true, offerToSave: true
                 )) else { return fail(id, VPNError.cancelled, stop: true) }
                 password = typed.value
                 if typed.save { pendingSave[id, default: [:]][.password] = typed.value }
@@ -389,8 +380,8 @@ final class VPNController: ObservableObject {
             var secret = credential == .privateKey ? Keychain.secret(kind, of: id) : nil
             if secret == nil {
                 let message = credential == .privateKey
-                    ? "Phrase de passe de la clé privée"
-                    : "Secret demandé : \(credential.type)"
+                    ? localized("Phrase de passe de la clé privée")
+                    : String(format: localized("Secret demandé : %@"), credential.type)
                 guard let typed = prompter.ask(VPNQuestion(
                     title: vpn.name, message: message, secure: true,
                     offerToSave: credential == .privateKey
