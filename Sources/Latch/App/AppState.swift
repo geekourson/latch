@@ -277,7 +277,7 @@ final class AppState: ObservableObject {
                 environment: plan.environment,
                 notice: plan.notice
             )
-            attachStoredPassword(to: session)
+            attachPasswordSource(to: session, remote: shortcut.connection.transport.isRemote)
             if shortcut.connection.transport.isRemote,
                let tunnel = store.vpn(forHost: shortcut.connection.host) {
                 vpn.retain(tunnel.id, by: session.id)
@@ -300,15 +300,18 @@ final class AppState: ObservableObject {
         watchReconnections(of: session)
     }
 
-    /// SPEC §11 : un mot de passe n'est utilisé que s'il a été rangé dans le
-    /// trousseau, et il n'est lu qu'au moment où l'invite apparaît. Rien n'est
-    /// gardé en mémoire par la session.
-    private func attachStoredPassword(to session: TerminalSession) {
+    /// SPEC §11 : le mot de passe vient du trousseau, ou est demandé quand
+    /// ssh le réclame, avec la possibilité de l'y ranger. Il n'est lu qu'au
+    /// moment où l'invite apparaît ; rien n'est gardé par la session.
+    private func attachPasswordSource(to session: TerminalSession, remote: Bool) {
         let alias = session.host
-        guard !alias.isEmpty else { return }
+        guard remote, !alias.isEmpty else { return }
         let account = SSHConfig.user(for: alias)
-        guard Keychain.hasPassword(alias: alias, account: account) else { return }
-        session.passwordProvider = { Keychain.password(alias: alias, account: account) }
+        let host = SSHConfig.effectiveValue("hostname", for: alias) ?? alias
+        session.passwordSource = SSHPasswordSource(
+            destination: "\(account)@\(host)",
+            vault: .keychain(alias: alias, account: account)
+        )
     }
 
     /// Ouvre un panneau local et y **exécute** la configuration de clé, sous

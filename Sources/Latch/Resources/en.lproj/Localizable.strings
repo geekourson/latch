@@ -345,3 +345,8 @@
 "Phrase de passe de la clé privée" = "Private key passphrase";
 "Secret demandé : %@" = "Secret requested: %@";
 "Latch doit monter le VPN « %@ »." = "Latch needs to bring up the VPN “%@”.";
+"Mot de passe ssh" = "ssh password";
+"%@ a refusé le mot de passe. Réessaie :" = "%@ refused the password. Try again:";
+"%@ demande un mot de passe." = "%@ asks for a password.";
+"aucun — les VPN s'ajoutent dans les Réglages" = "none — VPNs are added in Settings";
+"Le VPN appartient à l'hôte : il vaut pour tous ses raccourcis." = "The VPN belongs to the host: it applies to all its shortcuts.";

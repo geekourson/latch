@@ -25,6 +25,9 @@ struct BuilderView: View {
     /// pas, `onChange` arrivant au tour de boucle suivant.
     @State private var lastGeneratedPreview = ""
     @State private var isConnectionExpanded = true
+    /// Le VPN de l'hôte (§16). Il appartient au serveur, pas au raccourci :
+    /// le changer ici le change pour tous les raccourcis de cet hôte.
+    @State private var vpnID: UUID?
     /// Le champ à activer après un ajout : on vient de cliquer « Ajouter », on
     /// veut taper, pas chercher où.
     @FocusState private var focused: UUID?
@@ -71,7 +74,7 @@ struct BuilderView: View {
                 .controlSize(.small)
 
             Button("Enregistrer") {
-                app.save(shortcut)
+                save()
                 dismiss()
             }
             .buttonStyle(.borderedProminent)
@@ -81,6 +84,19 @@ struct BuilderView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
+    }
+
+    /// Le raccourci, puis le VPN sur le serveur que l'enregistrement vient de
+    /// créer au besoin.
+    private func save() {
+        app.save(shortcut)
+        let host = shortcut.connection.host
+        guard shortcut.connection.transport.isRemote, !host.isEmpty,
+              var server = app.store.server(forAlias: host, creatingIfNeeded: true),
+              server.vpnID != vpnID
+        else { return }
+        server.vpnID = vpnID
+        app.store.update(server)
     }
 
     private var isSaveable: Bool {
@@ -153,7 +169,15 @@ struct BuilderView: View {
                 isExpanded: $isConnectionExpanded
             ) {
             } content: {
-                ConnectionFields(connection: $shortcut.connection)
+                ConnectionFields(
+                    connection: $shortcut.connection,
+                    vpnID: $vpnID,
+                    vpns: app.store.vpns
+                )
+                .task(id: shortcut.connection.host) {
+                    let host = shortcut.connection.host
+                    vpnID = app.store.servers.first { $0.sshAlias == host }?.vpnID
+                }
             }
             .moveDisabled(true)
         } header: {
@@ -285,6 +309,8 @@ struct BuilderView: View {
 
 private struct ConnectionFields: View {
     @Binding var connection: Connection
+    @Binding var vpnID: UUID?
+    let vpns: [VPN]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -303,6 +329,7 @@ private struct ConnectionFields: View {
                     text: $connection.host
                 )
                 ResolvedHost(alias: connection.host)
+                VPNPicker(vpnID: $vpnID, vpns: vpns)
 
                 Field(
                     "Port",
@@ -407,6 +434,39 @@ private struct ConnectionFields: View {
                 connection.initialCommand = kind.makeCommand()
             }
         )
+    }
+}
+
+/// Le VPN à monter avant de joindre l'hôte (§16).
+private struct VPNPicker: View {
+    @Binding var vpnID: UUID?
+    let vpns: [VPN]
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("VPN")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.latchTextFaint)
+                .frame(width: 90, alignment: .leading)
+            if vpns.isEmpty {
+                Text("aucun — les VPN s'ajoutent dans les Réglages")
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(Color.latchTextDim)
+            } else {
+                Picker("", selection: $vpnID) {
+                    Text("Aucun").tag(UUID?.none)
+                    ForEach(vpns) { vpn in
+                        Text(vpn.name).tag(UUID?.some(vpn.id))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.small)
+                .fixedSize()
+                .help(localized("Le VPN appartient à l'hôte : il vaut pour tous ses raccourcis."))
+            }
+            Spacer(minLength: 0)
+        }
     }
 }
 

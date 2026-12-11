@@ -621,7 +621,11 @@ déclare ce qu'on a trouvé utile, au lieu de deviner à l'avance.
 - Si un mot de passe est indispensable : lecture depuis le trousseau
   (`kSecClassInternetPassword`), écriture **sur le PTY** après détection du
   prompt, jamais en argument de commande. Prévoir plusieurs motifs de prompt
-  (`password:`, `Mot de passe :`) et un délai d'attente.
+  (`password:`, `Mot de passe :`) et un délai d'attente. Sans mot de passe au
+  trousseau, Latch le demande à l'apparition du prompt, avec « Garder dans le
+  trousseau » ; annuler laisse l'utilisateur répondre dans le terminal. Un
+  prompt qui revient après une réponse du trousseau veut dire qu'elle a été
+  refusée : elle est oubliée et la question reposée, jamais rejouée.
 - `sshpass` est explicitement interdit.
 - Proposer un bouton « configurer une clé pour cet hôte » qui exécute
   `ssh-keygen` puis `ssh-copy-id` dans un panneau visible.

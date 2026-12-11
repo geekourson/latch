@@ -48,10 +48,10 @@ final class TerminalSession: ObservableObject, Identifiable {
 
     var policy = ReconnectionPolicy()
 
-    /// Fourni par l'app quand un mot de passe est enregistré au trousseau
-    /// (§11). Il n'est lu qu'au moment de répondre à une invite, et n'est
-    /// jamais conservé par la session.
-    var passwordProvider: (() -> String?)?
+    /// Fourni par l'app pour les sessions distantes (§11) : le trousseau, ou
+    /// une question. Il n'est sollicité qu'au moment de répondre à une
+    /// invite, et la session ne garde rien.
+    var passwordSource: SSHPasswordSource?
 
     // MARK: Interne
 
@@ -113,17 +113,26 @@ final class TerminalSession: ObservableObject, Identifiable {
     /// l'invite, jamais en argument de commande. Il n'est ni journalisé ni
     /// gardé : on le demande, on l'écrit, on l'oublie.
     private func answerPasswordPromptIfNeeded(_ data: Data) {
-        guard let passwordProvider, let launchedAt else { return }
+        guard let passwordSource, let launchedAt else { return }
         let elapsed = Date().timeIntervalSince(launchedAt)
         guard promptDetector.shouldAnswer(after: String(decoding: data, as: UTF8.self),
                                           elapsed: elapsed)
         else { return }
-        guard let password = passwordProvider() else { return }
-        pty.send(Data((password + "\n").utf8))
+        // La question est une fenêtre modale : pas au milieu de la livraison
+        // des octets. Et la réponse va au process qui l'a posée, pas à celui
+        // qu'une reconnexion aurait mis à sa place entre-temps.
+        let asking = pty
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.pty === asking, !self.isClosing,
+                  let password = passwordSource.answer()
+            else { return }
+            asking.send(Data((password + "\n").utf8))
+        }
     }
 
     private func launch() {
         launchedAt = Date()
+        passwordSource?.reset()
         connection = .connecting
         do {
             try pty.start(
@@ -294,6 +303,7 @@ final class TerminalSession: ObservableObject, Identifiable {
         connectedAt = nil
         launchedAt = Date()
         promptDetector.reset()
+        passwordSource?.reset()
 
         do {
             try pty.start(
