@@ -28,7 +28,7 @@ struct SettingsView: View {
                 }
                 Text("Le changement s'applique tout de suite.")
                     .font(.system(size: 10.5))
-                    .foregroundStyle(Color.latchTextFaint)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Mises à jour") {
@@ -39,7 +39,7 @@ struct SettingsView: View {
                 .disabled(!updater.isAvailable)
                 HStack {
                     Text("Version \(Self.version)")
-                        .foregroundStyle(Color.latchTextFaint)
+                        .foregroundStyle(.secondary)
                     Spacer()
                     Button("Rechercher maintenant") { updater.checkForUpdates() }
                         .disabled(!updater.canCheckForUpdates)
@@ -47,7 +47,7 @@ struct SettingsView: View {
                 Text.paragraph("Une mise à jour se télécharge en arrière-plan et "
                     + "s'installe à la fermeture de Latch : aucun onglet n'est coupé.")
                     .font(.system(size: 10.5))
-                    .foregroundStyle(Color.latchTextFaint)
+                    .foregroundStyle(.secondary)
             }
 
             VPNSettingsSection()
@@ -109,7 +109,7 @@ struct SettingsView: View {
                 Text.paragraph("Formats acceptés : .itermcolors (iTerm2) et les schémas "
                     + "base16 en .yaml.")
                     .font(.system(size: 10.5))
-                    .foregroundStyle(Color.latchTextFaint)
+                    .foregroundStyle(.secondary)
 
                 if let importError {
                     Text(importError)
@@ -124,7 +124,7 @@ struct SettingsView: View {
                     + "cellules et n'expose aucun réglage de ligatures : il n'y "
                     + "a rien à activer ici tant que l'émulateur ne le permet pas.")
                     .font(.system(size: 11))
-                    .foregroundStyle(Color.latchTextFaint)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

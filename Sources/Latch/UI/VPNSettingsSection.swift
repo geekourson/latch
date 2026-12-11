@@ -33,7 +33,7 @@ struct VPNSettingsSection: View {
                 + "fenêtre d'administration de macOS, et le coupe quand plus aucun "
                 + "terminal ne s'en sert.")
                 .font(.system(size: 10.5))
-                .foregroundStyle(Color.latchTextFaint)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let importError {
@@ -92,7 +92,7 @@ private struct VPNRow: View {
             }
             Text(vpn.configPath)
                 .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(Color.latchTextFaint)
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
 
@@ -108,7 +108,7 @@ private struct VPNRow: View {
             if !users.isEmpty {
                 Text(String(format: localized("Utilisé par : %@"), users.map(\.name).joined(separator: ", ")))
                     .font(.system(size: 10.5))
-                    .foregroundStyle(Color.latchTextFaint)
+                    .foregroundStyle(.secondary)
             }
 
             HStack {
@@ -193,7 +193,7 @@ struct VPNStatusLabel: View {
         switch status {
         case .connected: return .latchSuccess
         case .failed: return .latchAttention
-        case .idle: return .latchTextFaint
+        case .idle: return .secondary
         case .authorizing, .connecting: return .latchPending
         }
     }

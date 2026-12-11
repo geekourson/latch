@@ -69,7 +69,7 @@ struct LegendView: View {
                             .foregroundStyle(Color.latchText)
                         Text(entry.detail)
                             .font(.system(size: 10.5))
-                            .foregroundStyle(Color.latchTextFaint)
+                            .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -78,7 +78,7 @@ struct LegendView: View {
             Text.paragraph("La pastille pleine dit qu'une action est attendue de toi ; "
                 + "l'anneau, que tu peux prendre ton temps.")
                 .font(.system(size: 10.5))
-                .foregroundStyle(Color.latchTextFaint)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
         }
