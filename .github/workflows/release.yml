@@ -41,6 +41,11 @@ jobs:
       - name: Compiler mosh-client
         run: Scripts/build-mosh-client.sh build/mosh arm64 x86_64
 
+      # SPEC §16 : openvpn est embarqué de la même façon, avec OpenSSL, LZO et
+      # LZ4 compilés ici et liés statiquement.
+      - name: Compiler openvpn
+        run: Scripts/build-openvpn.sh build/openvpn arm64 x86_64
+
       - name: Générer le projet
         run: xcodegen generate
 
@@ -56,11 +61,13 @@ jobs:
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Embarquer mosh-client
+      - name: Embarquer mosh-client et openvpn
         run: |
           APP=build/Latch.xcarchive/Products/Applications/Latch.app
           cp build/mosh/mosh-client "$APP/Contents/MacOS/mosh-client"
           chmod 755 "$APP/Contents/MacOS/mosh-client"
+          cp build/openvpn/openvpn "$APP/Contents/MacOS/openvpn"
+          chmod 755 "$APP/Contents/MacOS/openvpn"
 
       # Un bundle se signe de l'intérieur vers l'extérieur, et Sparkle en
       # contient plusieurs : ses services XPC, son installeur, son app de mise
@@ -80,6 +87,15 @@ jobs:
           # bash 3.2, celui de macOS : un tableau vide est « non lié » sous -u.
           sign() { codesign --force "$@" --sign "$IDENTITY" ${OPTIONS[@]+"${OPTIONS[@]}"}; }
           sign "$APP/Contents/MacOS/mosh-client"
+          sign "$APP/Contents/MacOS/openvpn"
+          # SPEC §16 : la commande root vérifie openvpn et le script DNS contre
+          # ces sommes. Prises après la signature d'openvpn, qui modifie le
+          # binaire, et avant celle de l'app, qui scelle l'Info.plist.
+          PLIST="$APP/Contents/Info.plist"
+          put() { /usr/libexec/PlistBuddy -c "Set :$1 $2" "$PLIST" 2>/dev/null \
+                    || /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PLIST"; }
+          put LatchOpenVPNSHA256 "$(shasum -a 256 "$APP/Contents/MacOS/openvpn" | cut -d' ' -f1)"
+          put LatchVPNDNSScriptSHA256 "$(shasum -a 256 "$APP/Contents/Resources/latch-vpn-dns.sh" | cut -d' ' -f1)"
           sign "$SPARKLE/XPCServices/Installer.xpc"
           sign --preserve-metadata=entitlements "$SPARKLE/XPCServices/Downloader.xpc"
           sign "$SPARKLE/Autoupdate"
@@ -327,6 +343,9 @@ jobs:
             build/mosh/mosh-*.tar.gz
             build/mosh/build-mosh-client.sh
             build/mosh/SHA256SUMS
+            build/openvpn/*.tar.gz
+            build/openvpn/build-openvpn.sh
+            build/openvpn/SHA256SUMS-openvpn
           body: |
             ## Latch
 
@@ -343,3 +362,14 @@ jobs:
             de mosh (`mosh-*.tar.gz`), le script qui l'a compilé
             (`build-mosh-client.sh`) et leurs sommes de contrôle
             (`SHA256SUMS`).
+
+            ### OpenVPN embarqué et GPLv2
+
+            `Latch.app/Contents/MacOS/openvpn` provient
+            d'[OpenVPN](https://openvpn.net/community/), sous **GPL-2.0**,
+            compilé avec OpenSSL (Apache-2.0), LZO (GPL-2.0) et LZ4 (BSD-2).
+            Latch le lance comme exécutable séparé.
+
+            Cette release contient les sources exactes d'OpenVPN et de ses
+            dépendances, le script qui les a compilées (`build-openvpn.sh`) et
+            leurs sommes de contrôle (`SHA256SUMS-openvpn`).

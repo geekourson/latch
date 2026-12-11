@@ -91,6 +91,28 @@ targets:
             fi
           done
           echo "note: pas de mosh-client à embarquer — Scripts/build-mosh-client.sh en produit un"
+      # SPEC §16 : openvpn de même, pris dans Vendor/ ou build/openvpn. La
+      # commande root le vérifie, ainsi que le script DNS, contre les sommes
+      # écrites ici dans l'Info.plist — après la signature d'openvpn, qui
+      # modifie le binaire, et avant celle de l'app, qui scelle l'Info.plist.
+      - name: Embarquer openvpn
+        basedOnDependencyAnalysis: false
+        script: |
+          CONTENTS="$BUILT_PRODUCTS_DIR/$CONTENTS_FOLDER_PATH"
+          PLIST="$BUILT_PRODUCTS_DIR/$INFOPLIST_PATH"
+          put() { /usr/libexec/PlistBuddy -c "Set :$1 $2" "$PLIST" 2>/dev/null \
+                    || /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PLIST"; }
+          put LatchVPNDNSScriptSHA256 "$(shasum -a 256 "$CONTENTS/Resources/latch-vpn-dns.sh" | cut -d' ' -f1)"
+          for candidate in "$SRCROOT/Vendor/openvpn" "$SRCROOT/build/openvpn/openvpn"; do
+            if [ -x "$candidate" ]; then
+              install -m 755 "$candidate" "$CONTENTS/MacOS/openvpn"
+              codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$CONTENTS/MacOS/openvpn"
+              put LatchOpenVPNSHA256 "$(shasum -a 256 "$CONTENTS/MacOS/openvpn" | cut -d' ' -f1)"
+              echo "note: openvpn embarqué depuis $candidate"
+              exit 0
+            fi
+          done
+          echo "note: pas d'openvpn à embarquer — Scripts/build-openvpn.sh en produit un"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.latch.Latch
