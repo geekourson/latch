@@ -179,6 +179,18 @@ enum OpenVPNConfig {
                     output.append(raw)
                 }
 
+            case "setenv":
+                // Les variables arrivent dans l'environnement du script DNS,
+                // lancé en root. Avec le `/bin/sh` de macOS — bash —, une
+                // variable `BASH_FUNC_…` y remplacerait une commande.
+                // `setenv opt …` ne pose aucune variable : il marque une
+                // option facultative. `setenv-safe` préfixe tout par
+                // `OPENVPN_` et reste permis.
+                guard arguments.first == "opt" else {
+                    return .failure(Refusal(line: number, reason: .forbidden("setenv")))
+                }
+                output.append(raw)
+
             case "askpass":
                 // Sans argument, la phrase de passe est demandée : par le
                 // pilotage, donc par Latch. Avec un fichier, root le lirait.

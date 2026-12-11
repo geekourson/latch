@@ -859,6 +859,9 @@ directive capable d'exécuter du code ou de déplacer les fichiers de root :
   `writepid`, `status`, `cd`, `chroot`, `tls-export-cert`, `replay-persist`,
   `ifconfig-pool-persist`, `inetd` ;
 - inclusion d'un autre fichier : `config` ;
+- variables passées aux scripts : `setenv`, sauf `setenv opt …` qui n'en pose
+  aucune — avec le `/bin/sh` de macOS, une variable `BASH_FUNC_…` remplacerait
+  une commande du script DNS, exécuté en root ;
 - `management*`, Latch posant sa propre interface de pilotage.
 
 Sont aussi refusés, faute de pouvoir les intégrer : `capath` et
@@ -885,9 +888,15 @@ est exactement ce que Latch a validé.
   `State:/Network/Service/app.latch.Latch.<dev>/DNS` de `scutil` reçoit les
   serveurs et `SupplementalMatchDomains`. Seuls ces domaines passent par le DNS
   du VPN.
-- `dhcp-option DNS` sans domaine → les serveurs du VPN deviennent les
-  résolveurs principaux, le temps du tunnel.
-- À l'appel `down`, la clé est supprimée.
+- `dhcp-option DNS` sans domaine → un domaine de correspondance vide : les
+  serveurs du VPN répondent pour tout, le temps du tunnel.
+- À l'appel `down`, la clé est supprimée. Un profil avec `user nobody`
+  exécute `down` sans les droits, et un `kill -9` ne l'exécute pas : à la
+  montée, le script laisse donc un surveillant root qui retire la clé quand
+  `openvpn` disparaît.
+- Le script ne dépend de rien d'autre que des variables d'`openvpn` : `PATH`
+  fixé, programmes appelés par leur chemin, chaque valeur poussée vérifiée
+  (adresse, nom de domaine, nom d'interface) avant d'arriver à `scutil`.
 
 Testé en shell, avec un `scutil` factice qui enregistre ce qu'on lui écrit.
 

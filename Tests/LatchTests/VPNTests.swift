@@ -57,6 +57,13 @@ final class OpenVPNConfigTests: XCTestCase {
         XCTAssertEqual(refusal("   up /tmp/x")?.reason, .forbidden("up"))
     }
 
+    /// Une variable posée par le profil arriverait dans le script DNS, en root.
+    func testSetenvIsRefusedExceptOpt() throws {
+        XCTAssertEqual(refusal("setenv BASH_FUNC_test%% '() { id; }'")?.reason, .forbidden("setenv"))
+        XCTAssertEqual(try sanitize("setenv opt block-outside-dns").get().text, "setenv opt block-outside-dns")
+        XCTAssertEqual(try sanitize("setenv-safe FORWARD_COMPATIBLE 1").get().text, "setenv-safe FORWARD_COMPATIBLE 1")
+    }
+
     /// Latch pose sa propre interface de pilotage.
     func testManagementDirectivesAreRefused() {
         XCTAssertEqual(refusal("management 127.0.0.1 7505")?.reason, .forbidden("management"))
@@ -327,5 +334,86 @@ final class VPNStoreTests: XCTestCase {
 
         reloaded.remove(vpnID: vpn.id)
         XCTAssertNil(reloaded.servers.first?.vpnID)
+    }
+}
+
+/// Le script DNS tourne pour de vrai, avec un `scutil` factice qui note ce
+/// qu'on lui écrit.
+final class VPNDNSScriptTests: XCTestCase {
+
+    private var directory: URL!
+    private var script: URL!
+    private var record: URL!
+
+    override func setUpWithError() throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("latch-dns-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        record = directory.appendingPathComponent("scutil.txt")
+        try ShellHarness.writeStub(named: "scutil", body: "cat >> '\(record.path)'", in: directory)
+
+        let source = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/Latch/Resources/latch-vpn-dns.sh")
+        let text = try String(contentsOf: source, encoding: .utf8)
+            .replacingOccurrences(of: "SCUTIL=/usr/sbin/scutil", with: "SCUTIL='\(directory.appendingPathComponent("scutil").path)'")
+            .replacingOccurrences(of: "WATCH=1", with: "WATCH=0")
+        script = directory.appendingPathComponent("dns.sh")
+        try text.write(to: script, atomically: true, encoding: .utf8)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func run(_ environment: String) throws -> String {
+        _ = try ShellHarness.run("env \(environment) /bin/sh '\(script.path)'", prependingToPath: directory)
+        return (try? String(contentsOf: record, encoding: .utf8)) ?? ""
+    }
+
+    func testPushedDomainsGetSplitDNS() throws {
+        let written = try run("""
+        script_type=up dev=utun5 \
+        foreign_option_1='dhcp-option DNS 10.0.0.53' \
+        foreign_option_2='dhcp-option DOMAIN corp.example.com' \
+        foreign_option_3='dhcp-option DNS6 fd00::53'
+        """)
+        XCTAssertEqual(written, """
+        d.init
+        d.add ServerAddresses * 10.0.0.53 fd00::53
+        d.add SupplementalMatchDomains * corp.example.com
+        d.add SearchDomains * corp.example.com
+        set State:/Network/Service/app.latch.Latch.utun5/DNS
+        quit
+
+        """)
+    }
+
+    func testWithoutDomainTheVPNAnswersForEverything() throws {
+        let written = try run("script_type=up dev=utun5 foreign_option_1='dhcp-option DNS 10.0.0.53'")
+        XCTAssertTrue(written.contains(#"d.add SupplementalMatchDomains * """#), written)
+    }
+
+    /// Une valeur poussée par le serveur VPN ne doit pas devenir une commande
+    /// `scutil`.
+    func testPushedValuesAreChecked() throws {
+        let written = try run("""
+        script_type=up dev=utun5 \
+        foreign_option_1='dhcp-option DNS 10.0.0.53' \
+        foreign_option_2='dhcp-option DOMAIN corp.example.com;remove' \
+        foreign_option_3='dhcp-option DNS *'
+        """)
+        XCTAssertTrue(written.contains("d.add ServerAddresses * 10.0.0.53\n"), written)
+        XCTAssertFalse(written.contains("corp.example.com"), written)
+    }
+
+    func testDownRemovesTheKey() throws {
+        XCTAssertEqual(try run("script_type=down dev=utun5"),
+                       "remove State:/Network/Service/app.latch.Latch.utun5/DNS\nquit\n")
+    }
+
+    func testAnUnexpectedInterfaceIsIgnored() throws {
+        XCTAssertEqual(try run("script_type=down dev='utun5/../../Global'"), "")
+        XCTAssertEqual(try run("script_type=up dev=en0 foreign_option_1='dhcp-option DNS 1.1.1.1'"), "")
     }
 }
