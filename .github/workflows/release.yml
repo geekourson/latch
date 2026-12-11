@@ -134,6 +134,36 @@ jobs:
           codesign -dv "$APP" 2>&1 | grep -qx 'Identifier=app.latch.Latch' \
             || { echo "::error::le bundle n'est pas scellé"; exit 1; }
 
+      # Le ticket du disque ne suit pas l'app : glissée dans Applications, elle
+      # n'avait aucun ticket agrafé, et Gatekeeper devait interroger Apple au
+      # premier lancement — impossible hors ligne. L'app est donc notarisée
+      # seule et agrafée avant d'entrer dans le disque, qui l'est ensuite à
+      # son tour.
+      - name: Notariser l'application
+        if: steps.signing.outputs.available == 'true'
+        env:
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          APP=build/Latch.xcarchive/Products/Applications/Latch.app
+
+          # Mêmes retours à la ligne parasites que pour le disque, plus bas.
+          NOTARY_APPLE_ID=$(printf %s "$NOTARY_APPLE_ID" | tr -d '[:space:]')
+          NOTARY_PASSWORD=$(printf %s "$NOTARY_PASSWORD" | tr -d '[:space:]')
+          NOTARY_TEAM_ID=$(printf %s "$NOTARY_TEAM_ID" | tr -d '[:space:]')
+
+          ditto -c -k --keepParent "$APP" build/Latch-notarize.zip
+          xcrun notarytool submit build/Latch-notarize.zip \
+            --apple-id "$NOTARY_APPLE_ID" \
+            --password "$NOTARY_PASSWORD" \
+            --team-id "$NOTARY_TEAM_ID" \
+            --wait
+          rm build/Latch-notarize.zip
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+
       # Le disque se fabrique une fois, signé ou non : seule l'app diffère. Il
       # était empaqueté deux fois, une par branche, et les deux copies ont
       # divergé dès qu'il a fallu y ajouter quelque chose.
@@ -206,9 +236,9 @@ jobs:
       # moitié publique. Le flux `appcast.xml` est publié avec la release :
       # l'URL « latest/download » de GitHub le sert toujours à jour.
       #
-      # Le disque notarisé a fait enregistrer l'app chez Apple ; on agrafe ce
-      # ticket à l'app elle-même, pour qu'elle passe Gatekeeper hors ligne
-      # une fois sortie du disque.
+      # L'app a déjà son ticket, agrafé avant la fabrication du disque. Le
+      # réagrafer ne coûte rien et garde le zip couvert si cette étape-là
+      # venait à changer.
       - name: Préparer la mise à jour automatique
         id: update
         if: startsWith(github.ref, 'refs/tags/')
