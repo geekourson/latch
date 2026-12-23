@@ -19,14 +19,20 @@ extension AppState {
         }.filter { dismissedWaits[$0.id] != $0.attention })
     }
 
-    /// Le nom sous lequel la barre latérale range cette fenêtre. Celui de la
-    /// fenêtre ne s'ajoute que s'il y en a plusieurs à distinguer.
+    /// Le nom de la fenêtre, puis celui de sa session : le premier est celui
+    /// qu'on donne à la main, et la place manque pour le second. Une fenêtre
+    /// seule ne donne le sien que s'il a été choisi — tmux la nomme sinon
+    /// d'après ce qui y tourne, et ça n'apprend rien.
     func placeName(ofWindow id: String, on host: String) -> String {
         let session = TmuxInspector.session(ofWindow: id)
         let name = shortcut(forSession: session, on: host)?.displayName ?? session
         let windows = liveWindows(on: host, session: session)
-        guard windows.count > 1, let window = windows.first(where: { $0.id == id }) else { return name }
-        return "\(name) › \(window.name)"
+        guard let window = windows.first(where: { $0.id == id }),
+              !window.name.isEmpty, window.name != name
+        else { return name }
+        let isChosen = window.currentCommand.map { $0 != window.name } ?? false
+        guard windows.count > 1 || isChosen else { return name }
+        return "\(window.name) · \(name)"
     }
 
     /// Mène à la fenêtre. Une session sans raccourci ni terminal n'a rien à

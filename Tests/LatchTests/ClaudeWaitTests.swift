@@ -137,6 +137,31 @@ final class ClaudeWaitTests: XCTestCase {
             Array(roster.pruned(panes: panes, sessionsCreated: [:]).activities.keys), ["vivant"])
     }
 
+    // MARK: - Le nom affiché
+
+    func testTheWindowNameComesBeforeItsSession() {
+        let state = AppState(store: SessionStore(
+            fileURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent("latch-waits-\(UUID().uuidString).json"),
+            seedFromSSHConfig: false))
+        func window(_ session: String, _ index: Int, _ name: String, _ command: String?) -> LiveWindow {
+            LiveWindow(session: session, index: index, name: name, isActive: true, currentCommand: command)
+        }
+        state.setLiveWindowsForTesting([
+            "api": [window("api", 0, "paiements", "claude"), window("api", 1, "claude", "claude")],
+            "web": [window("web", 0, "refonte", "claude")],
+            "auto": [window("auto", 0, "claude", "claude")],
+            "meme": [window("meme", 0, "meme", "claude")],
+        ], on: "")
+
+        XCTAssertEqual(state.placeName(ofWindow: "api:0", on: ""), "paiements · api")
+        XCTAssertEqual(state.placeName(ofWindow: "api:1", on: ""), "claude · api")
+        XCTAssertEqual(state.placeName(ofWindow: "web:0", on: ""), "refonte · web", "renommée")
+        XCTAssertEqual(state.placeName(ofWindow: "auto:0", on: ""), "auto", "nommée par tmux")
+        XCTAssertEqual(state.placeName(ofWindow: "meme:0", on: ""), "meme")
+        XCTAssertEqual(state.placeName(ofWindow: "inconnue:0", on: ""), "inconnue")
+    }
+
     // MARK: - Écarter
 
     func testADismissedWaitComesBackWhenClaudeAsksForMore() throws {
