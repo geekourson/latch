@@ -53,6 +53,41 @@ final class ClaudeWaitTests: XCTestCase {
         XCTAssertEqual(waits.first?.tool, "Bash")
     }
 
+    // MARK: - Après un `/clear`
+
+    /// La suite exacte qu'envoie Claude Code : une session neuve, puis son
+    /// rappel d'inactivité une minute plus tard.
+    func testAClearedConversationAwaitsNothing() throws {
+        let cleared: [(String, TimeInterval)] = [
+            (line("Stop", "a"), 0),
+            (line("SessionEnd", "a", extra: #","reason":"clear""#), 90),
+            (line("SessionStart", "b", extra: #","source":"clear""#), 90),
+            (line("Notification", "b", extra: idle), 150),
+        ]
+        XCTAssertTrue(try roster(cleared).waits(on: "", panes: panes).isEmpty)
+
+        let resumedWork = cleared + [(line("UserPromptSubmit", "b"), 200), (line("Stop", "b"), 210)]
+        XCTAssertEqual(try roster(resumedWork).waits(on: "", panes: panes).map(\.since), [start + 210])
+    }
+
+    /// Latch ouvert après coup : il ne reste que le rappel, sans la fin de
+    /// tour qui le précède d'ordinaire.
+    func testALoneIdleReminderIsNotAWait() throws {
+        XCTAssertTrue(try roster([(line("Notification", "a", extra: idle), 0)])
+            .waits(on: "", panes: panes).isEmpty)
+    }
+
+    func testAPermissionOrAResumedConversationStillWaits() throws {
+        XCTAssertEqual(try roster([(line("Notification", "a", extra: permission), 0)])
+            .waits(on: "", panes: panes).count, 1)
+        for source in ["resume", "compact"] {
+            XCTAssertEqual(try roster([
+                (line("SessionStart", "a", extra: #","source":"\#(source)""#), 0),
+                (line("Notification", "a", extra: idle), 60),
+            ]).waits(on: "", panes: panes).count, 1, source)
+        }
+    }
+
     // MARK: - La liste
 
     func testPermissionsComeFirstThenTheOldest() throws {

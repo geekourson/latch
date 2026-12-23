@@ -87,7 +87,8 @@ final class ClaudeAttentionTests: XCTestCase {
 
     func testTheDotFollowsTheLastThingClaudeDid() throws {
         var activity = ClaudeActivity()
-
+        // Le rappel d'inactivité suit toujours un tour : seul, il ne dit rien.
+        activity.apply(try XCTUnwrap(HookEvent.parse(line: #"{"hook_event_name":"Stop"}"#)))
         activity.apply(try XCTUnwrap(HookEvent.parse(line: idleLine)))
         XCTAssertEqual(activity.attention, .reply)
         XCTAssertTrue(activity.needsAttention)
@@ -104,6 +105,8 @@ final class ClaudeAttentionTests: XCTestCase {
     /// faut montrer.
     func testPermissionOutranksAPendingReply() throws {
         var activity = ClaudeActivity()
+        // Le rappel d'inactivité suit toujours un tour : seul, il ne dit rien.
+        activity.apply(try XCTUnwrap(HookEvent.parse(line: #"{"hook_event_name":"Stop"}"#)))
         activity.apply(try XCTUnwrap(HookEvent.parse(line: idleLine)))
         activity.apply(try XCTUnwrap(HookEvent.parse(line: permissionLine)))
         XCTAssertEqual(activity.attention, .permission)

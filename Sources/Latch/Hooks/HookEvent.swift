@@ -67,6 +67,9 @@ struct HookEvent: Equatable {
     /// `permission_prompt`, `idle_prompt`… Claude Code le renseigne ; les
     /// versions plus anciennes ne le faisaient pas, d'où le repli sur le texte.
     var notificationType: String?
+    /// D'où vient une session qui s'ouvre : `startup`, `clear`, `resume`,
+    /// `compact`.
+    var source: String?
     /// Horodaté à la réception : les événements servent à l'affichage en
     /// direct, et l'horloge du Mac est la seule qu'on maîtrise. Un événement
     /// que son hook a daté est ramené à cette horloge par `HookStream`.
@@ -127,6 +130,7 @@ struct HookEvent: Equatable {
         event.cwd = object["cwd"] as? String
         event.message = object["message"] as? String
         event.notificationType = object["notification_type"] as? String
+        event.source = object["source"] as? String
 
         if let input = object["tool_input"] as? [String: Any] {
             for key in pathKeys {
@@ -162,6 +166,11 @@ struct ClaudeActivity: Equatable {
     var pane: String?
     var lastEventAt: Date?
 
+    /// Claude a déjà eu quelque chose à faire dans cette session. Une minute
+    /// après un `/clear`, Claude Code rappelle qu'il attend, alors que la
+    /// conversation est vide : personne ne lui doit de réponse.
+    var hasWorked = false
+
     var isAwaitingPermission: Bool { attention == .permission }
     var needsAttention: Bool { attention != nil }
 
@@ -186,6 +195,8 @@ struct ClaudeActivity: Equatable {
         case .sessionStart:
             isActive = true
             attention = nil
+            // Reprise ou compactée, la conversation a un passé.
+            hasWorked = event.source == "resume" || event.source == "compact"
 
         case .sessionEnd:
             isActive = false
@@ -196,6 +207,7 @@ struct ClaudeActivity: Equatable {
         // Un message envoyé, c'est Claude qui se remet au travail.
         case .userPromptSubmit:
             isActive = true
+            hasWorked = true
             currentTool = nil
             attention = nil
 
@@ -204,22 +216,27 @@ struct ClaudeActivity: Equatable {
         // question.
         case .preToolUse:
             isActive = true
+            hasWorked = true
             currentTool = event.toolName
             attention = event.attention
             if let path = event.filePath { currentFile = path }
 
         case .postToolUse:
             isActive = true
+            hasWorked = true
             currentTool = nil
             attention = nil
 
         case .stop:
             isActive = true
+            hasWorked = true
             currentTool = nil
             attention = event.attention
 
         case .notification:
             isActive = true
+            if event.attention == .permission { hasWorked = true }
+            guard hasWorked else { break }
             attention = ClaudeAttention.stronger(event.attention, attention)
 
         case .unknown:
