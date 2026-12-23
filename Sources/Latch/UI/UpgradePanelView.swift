@@ -607,11 +607,10 @@ struct UpgradePanelView: View {
 
     private var skipBinding: Binding<Bool> {
         Binding(
-            get: { server?.skipUpgradePrompt ?? false },
+            get: { server.map { app.skipsUpgradePrompt(serverID: $0.id) } ?? false },
             set: { newValue in
-                guard var updated = server else { return }
-                updated.skipUpgradePrompt = newValue
-                app.store.update(updated)
+                guard let server else { return }
+                app.setSkipsUpgradePrompt(newValue, serverID: server.id)
             }
         )
     }
@@ -732,7 +731,9 @@ struct DegradationBanner: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity)
-            .background(Color.latchSurface)
+            // Le fond s'arrête au bandeau : par défaut, il déborderait sous la
+            // barre de titre et recouvrirait la bande des dispositions.
+            .background(Color.latchSurface, ignoresSafeAreaEdges: [])
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

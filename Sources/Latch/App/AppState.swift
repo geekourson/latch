@@ -935,9 +935,24 @@ final class AppState: ObservableObject {
         return .offline
     }
 
-    /// La dégradation à annoncer pour l'onglet courant, s'il y en a une.
+    /// La dégradation à annoncer pour l'onglet courant, s'il y en a une — et
+    /// si on n'a pas demandé à ne plus en entendre parler pour cet hôte.
     var currentDegradation: Degradation {
-        selectedTab?.degradation ?? .none
+        if currentServer?.skipUpgradePrompt == true { return .none }
+        return selectedTab?.degradation ?? .none
+    }
+
+    /// « Ne plus proposer pour cet hôte ». Lu et écrit dans le magasin : la
+    /// copie du serveur que tient le panneau date de son ouverture, et la
+    /// réécrire effacerait une sonde faite entre-temps.
+    func skipsUpgradePrompt(serverID: Server.ID) -> Bool {
+        store.servers.first { $0.id == serverID }?.skipUpgradePrompt ?? false
+    }
+
+    func setSkipsUpgradePrompt(_ skips: Bool, serverID: Server.ID) {
+        guard var server = store.servers.first(where: { $0.id == serverID }) else { return }
+        server.skipUpgradePrompt = skips
+        store.update(server)
     }
 
     var currentServer: Server? {
