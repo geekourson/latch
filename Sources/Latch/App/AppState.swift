@@ -59,6 +59,9 @@ final class AppState: ObservableObject {
 
     /// Ce que les hooks du §10 racontent, par hôte puis par session Claude.
     @Published private(set) var claudeRosters: [String: ClaudeRoster] = [:]
+    /// Les attentes écartées de « À toi », jusqu'à ce que Claude reprenne ou
+    /// demande autre chose (voir `AppState+Waits`).
+    @Published var dismissedWaits: [ClaudeWait.ID: ClaudeAttention] = [:]
 
     /// La sonde du Mac, tenue à jour plutôt que relevée à chaque affichage :
     /// elle parcourt le disque, et la barre latérale la lisait à chaque
@@ -129,6 +132,8 @@ final class AppState: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.syncClientSizes() }
             .store(in: &cancellables)
+
+        observeWaits().store(in: &cancellables)
 
         mcp.host = self
         mcp.start()
@@ -334,8 +339,9 @@ final class AppState: ObservableObject {
     /// journal d'événements. Elle échoue en silence si les hooks ne sont pas
     /// installés : le fichier est simplement vide.
     private func followHooks(on host: String) {
-        guard inspectors[host] == nil else { return }
-        watchTmux(on: host)
+        // Chacun sa garde : après une installation des hooks, seul leur flux
+        // est à rouvrir.
+        if inspectors[host] == nil { watchTmux(on: host) }
 
         guard hookStreams[host] == nil else { return }
 
@@ -349,14 +355,20 @@ final class AppState: ObservableObject {
         stream.onEvent = { [weak self, weak stream] event in
             guard let self, let stream else { return }
             self.claudeRosters[host] = stream.roster
+            self.forgetAnsweredDismissals(on: host)
             self.announce(event, on: host)
+        }
+        stream.onCaughtUp = { [weak self, weak stream] in
+            guard let self, let stream else { return }
+            self.claudeRosters[host] = stream.roster
+            self.forgetAnsweredDismissals(on: host)
         }
         hookStreams[host] = stream
         stream.start()
 
         // Mesurer la latence vers soi-même n'apprend rien : la sonde reste
         // réservée aux hôtes qu'il faut vraiment joindre.
-        guard !host.isEmpty else { return }
+        guard !host.isEmpty, latencyProbes[host] == nil else { return }
 
         // Elle se mesure sur l'adresse réelle, pas sur l'alias.
         let probe = LatencyProbe(host: SSHConfig.effectiveValue("hostname", for: host) ?? host)
@@ -397,9 +409,14 @@ final class AppState: ObservableObject {
     /// permission est attendue — et rien d'autre. Chaque outil utilisé ne
     /// mérite pas d'interrompre qui que ce soit.
     private func announce(_ event: HookEvent, on host: String) {
+        let window = event.pane.flatMap { livePanes[host]?[$0] }
+        let machine = host.isEmpty ? localized("ce Mac") : host
+        let place = window.map { "\(placeName(ofWindow: $0, on: host)) · \(machine)" } ?? machine
         switch event.attention {
-        case .permission: Notifier.notifyAwaitingPermission(host: host)
-        case .reply where event.kind == .stop: Notifier.notifyTaskFinished(host: host)
+        case .permission:
+            Notifier.notifyAwaitingPermission(place: place, host: host, window: window)
+        case .reply where event.kind == .stop:
+            Notifier.notifyTaskFinished(place: place, host: host, window: window)
         case .reply, .none: break
         }
     }
@@ -714,6 +731,11 @@ final class AppState: ObservableObject {
             .store(in: &cancellables)
     }
 
+    func setClaudeForTesting(_ roster: ClaudeRoster, panes: [String: String], on host: String) {
+        claudeRosters[host] = roster
+        livePanes[host] = panes
+    }
+
     func setLiveWindowsForTesting(_ windows: [String: [LiveWindow]], on host: String) {
         liveWindows[host] = windows
     }
@@ -775,9 +797,18 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Les sessions Claude d'un hôte, sans celles qui sont mortes en silence.
+    func roster(on host: String) -> ClaudeRoster? {
+        let created = (liveSessions[host] ?? []).map { ($0.name, $0.created) }
+        return claudeRosters[host]?.pruned(
+            panes: livePanes[host],
+            sessionsCreated: Dictionary(created, uniquingKeysWith: { first, _ in first })
+        )
+    }
+
     /// L'activité Claude d'une fenêtre tmux, par le panneau que donne le hook.
     func claudeActivity(in window: LiveWindow, on host: String) -> ClaudeActivity? {
-        claudeRosters[host]?.activity(inWindow: window.id, panes: livePanes[host])
+        roster(on: host)?.activity(inWindow: window.id, panes: livePanes[host])
     }
 
     /// L'activité Claude d'une session tmux : la plus pressante de ses
@@ -788,7 +819,7 @@ final class AppState: ObservableObject {
     /// au même moment. Sans correspondance, on ne rattache rien — désigner la
     /// mauvaise session serait pire que n'en désigner aucune.
     func claudeActivity(inSession session: String, on host: String) -> ClaudeActivity? {
-        claudeRosters[host]?.activity(
+        roster(on: host)?.activity(
             inSession: session,
             panes: livePanes[host],
             directory: liveDirectories[host]?[session]
@@ -800,7 +831,7 @@ final class AppState: ObservableObject {
     /// qu'aucune fenêtre ne montre — un hook sans panneau, rattaché par le
     /// répertoire.
     func claudeActivityOnRow(ofSession session: String, on host: String) -> ClaudeActivity? {
-        claudeRosters[host]?.activity(
+        roster(on: host)?.activity(
             inSession: session,
             panes: livePanes[host],
             directory: liveDirectories[host]?[session],
@@ -810,7 +841,7 @@ final class AppState: ObservableObject {
 
     /// L'activité Claude d'un hôte : la plus pressante de toutes ses sessions.
     func claudeActivity(on host: String) -> ClaudeActivity? {
-        ClaudeActivity.mostPressing(claudeRosters[host]?.live(panes: livePanes[host]) ?? [])
+        ClaudeActivity.mostPressing(roster(on: host)?.live(panes: livePanes[host]) ?? [])
     }
 
     /// Ce que montre la barre d'état pour un onglet : sa session tmux quand on

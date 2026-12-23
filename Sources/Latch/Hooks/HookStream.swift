@@ -14,6 +14,22 @@
 import Combine
 import Foundation
 
+/// Les lignes que la commande de suivi ajoute aux événements : l'heure de
+/// l'hôte en ouvrant, puis la fin du rattrapage.
+enum HookStreamMarker: Equatable {
+    case clock(TimeInterval)
+    case live
+
+    static func parse(line: String) -> HookStreamMarker? {
+        // Elles sont courtes ; un événement ne passe pas deux fois au JSON.
+        guard line.utf8.count < 64, let object = try? JSONSerialization.jsonObject(
+            with: Data(line.utf8)) as? [String: Any]
+        else { return nil }
+        if let clock = object["latch_clock"] as? TimeInterval { return .clock(clock) }
+        return object["latch_live"] != nil ? .live : nil
+    }
+}
+
 @MainActor
 final class HookStream: ObservableObject {
 
@@ -33,8 +49,16 @@ final class HookStream: ObservableObject {
     /// session principale est tombée.
     @Published private(set) var isFollowing = false
 
-    /// Appelé pour chaque événement, après mise à jour de `activity`.
+    /// Appelé pour chaque événement en direct, après mise à jour de `roster`.
     var onEvent: ((HookEvent) -> Void)?
+    /// Appelé une fois les attentes en cours relues : elles s'affichent, mais
+    /// elles ne sont pas des nouvelles à annoncer.
+    var onCaughtUp: (() -> Void)?
+
+    private var isCatchingUp = false
+    /// Ce qu'il faut ajouter à l'heure de l'hôte pour avoir celle du Mac.
+    private var clockOffset: TimeInterval = 0
+    private var newestStamp: TimeInterval?
 
     private var process: Process?
     private var buffer = Data()
@@ -155,15 +179,42 @@ final class HookStream: ObservableObject {
             let line = buffer[buffer.startIndex..<newline]
             buffer.removeSubrange(buffer.startIndex...newline)
 
-            guard let event = HookEvent.parse(line: String(decoding: line, as: UTF8.self)) else {
-                continue
-            }
-            roster.apply(event)
-            onEvent?(event)
+            receive(line: String(decoding: line, as: UTF8.self))
         }
 
         // Une ligne démesurée est une ligne corrompue : on ne garde pas un
         // tampon qui grossit sans fin.
         if buffer.count > 1 << 20 { buffer.removeAll() }
+    }
+
+    func receive(line: String, now: Date = Date()) {
+        switch HookStreamMarker.parse(line: line) {
+        case .clock(let seconds):
+            isCatchingUp = true
+            clockOffset = now.timeIntervalSince1970 - seconds
+            newestStamp = nil
+            roster.forgetRetainedWaits()
+            return
+        case .live:
+            isCatchingUp = false
+            onCaughtUp?()
+            return
+        case nil:
+            break
+        }
+
+        guard var event = HookEvent.parse(line: line, at: now) else { return }
+        if let stamp = event.stamp {
+            if !isCatchingUp {
+                // Quand le hook raccourcit son journal, `tail -F` relit le
+                // nouveau fichier en entier : ces événements-là ont déjà été
+                // vus. Deux secondes de marge pour deux hooks simultanés.
+                if let newestStamp, stamp < newestStamp - 2 { return }
+                newestStamp = max(newestStamp ?? stamp, stamp)
+            }
+            event.receivedAt = min(now, Date(timeIntervalSince1970: stamp + clockOffset))
+        }
+        roster.apply(event)
+        if !isCatchingUp { onEvent?(event) }
     }
 }

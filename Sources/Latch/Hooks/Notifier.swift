@@ -27,9 +27,14 @@ enum Notifier {
             .requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
+    /// Mène à la session que nomme une notification cliquée.
+    static var onOpen: ((_ host: String, _ window: String) -> Void)?
+
     /// Ne rebondit que si Latch n'est pas déjà devant : prévenir quelqu'un qui
     /// regarde l'écran est du bruit.
-    static func notify(title: String, body: String, bounce: Bool = true) {
+    static func notify(
+        title: String, body: String, host: String, window: String?, bounce: Bool = true
+    ) {
         guard !NSApp.isActive else { return }
 
         if bounce {
@@ -40,6 +45,7 @@ enum Notifier {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
+        if let window { content.userInfo = ["host": host, "window": window] }
 
         let request = UNNotificationRequest(
             identifier: UUID().uuidString, content: content, trigger: nil
@@ -49,17 +55,36 @@ enum Notifier {
 
     /// Une permission attendue mérite l'attention critique : l'icône rebondit
     /// jusqu'à ce qu'on vienne voir, parce que Claude, lui, attend vraiment.
-    static func notifyAwaitingPermission(host: String) {
+    static func notifyAwaitingPermission(place: String, host: String, window: String?) {
         guard !NSApp.isActive else { return }
         NSApp.requestUserAttention(.criticalRequest)
         notify(
-            title: "Claude Code attend une réponse",
-            body: "Une permission est demandée sur \(host).",
-            bounce: false
+            title: localized("Claude attend une autorisation"), body: place,
+            host: host, window: window, bounce: false
         )
     }
 
-    static func notifyTaskFinished(host: String) {
-        notify(title: "Claude Code a terminé", body: "La tâche est finie sur \(host).")
+    static func notifyTaskFinished(place: String, host: String, window: String?) {
+        notify(
+            title: localized("Claude attend ta réponse"), body: place,
+            host: host, window: window
+        )
+    }
+}
+
+/// Reçoit le clic sur une notification.
+final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let info = response.notification.request.content.userInfo
+        if let host = info["host"] as? String, let window = info["window"] as? String {
+            Task { @MainActor in
+                NSApp.activate(ignoringOtherApps: true)
+                Notifier.onOpen?(host, window)
+            }
+        }
+        completionHandler()
     }
 }

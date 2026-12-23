@@ -350,3 +350,9 @@
 "%@ demande un mot de passe." = "%@ asks for a password.";
 "aucun — les VPN s'ajoutent dans les Réglages" = "none — VPNs are added in Settings";
 "Le VPN appartient à l'hôte : il vaut pour tous ses raccourcis." = "The VPN belongs to the host: it applies to all its shortcuts.";
+"Aller à ce qui t'attend" = "Go to What Needs You";
+"autorisation : %@" = "permission: %@";
+"autorisation" = "permission";
+"question" = "question";
+"réponse" = "reply";
+"Écarter jusqu'à la prochaine demande" = "Dismiss Until the Next Request";

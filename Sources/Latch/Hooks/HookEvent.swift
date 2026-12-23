@@ -68,8 +68,12 @@ struct HookEvent: Equatable {
     /// versions plus anciennes ne le faisaient pas, d'où le repli sur le texte.
     var notificationType: String?
     /// Horodaté à la réception : les événements servent à l'affichage en
-    /// direct, et l'horloge du Mac est la seule qu'on maîtrise.
+    /// direct, et l'horloge du Mac est la seule qu'on maîtrise. Un événement
+    /// que son hook a daté est ramené à cette horloge par `HookStream`.
     var receivedAt: Date = Date()
+    /// L'heure du serveur, en secondes, posée par le hook. Absente avec un
+    /// hook installé par une version antérieure.
+    var stamp: TimeInterval?
 
     /// Ce que Claude attend, quand il attend quelque chose.
     var attention: ClaudeAttention? {
@@ -118,6 +122,7 @@ struct HookEvent: Equatable {
         event.receivedAt = date
         event.sessionID = object["session_id"] as? String
         if let pane = object["latch_pane"] as? String, !pane.isEmpty { event.pane = pane }
+        event.stamp = object["latch_at"] as? TimeInterval
         event.toolName = object["tool_name"] as? String
         event.cwd = object["cwd"] as? String
         event.message = object["message"] as? String
@@ -145,6 +150,11 @@ struct ClaudeActivity: Equatable {
     var currentTool: String?
     /// Ce que Claude attend, ou rien s'il travaille.
     var attention: ClaudeAttention?
+    /// Depuis quand. Le rappel d'inactivité, une minute après la fin d'un
+    /// tour, ne fait pas repartir le compte : c'est la même attente.
+    var waitingSince: Date?
+    /// Le hook date ses événements, et retient donc aussi ses attentes.
+    var isStamped = false
     /// Le répertoire de la session Claude. Seul lien avec tmux quand le hook
     /// ne fournit pas de panneau.
     var directory: String?
@@ -161,7 +171,14 @@ struct ClaudeActivity: Equatable {
     }
 
     mutating func apply(_ event: HookEvent) {
+        let previousAttention = attention
+        defer {
+            if attention != previousAttention {
+                waitingSince = attention == nil ? nil : event.receivedAt
+            }
+        }
         lastEventAt = event.receivedAt
+        if event.stamp != nil { isStamped = true }
         if let cwd = event.cwd { directory = cwd }
         if let pane = event.pane { self.pane = pane }
 
@@ -234,6 +251,58 @@ struct ClaudeRoster: Equatable {
         activities[key, default: ClaudeActivity()].apply(event)
     }
 
+    /// À la reconnexion, l'hôte va redire ce qui attend : on oublie les
+    /// attentes qu'il sait retenir, sinon une réponse donnée pendant la
+    /// coupure laisserait le témoin allumé.
+    mutating func forgetRetainedWaits() {
+        for (key, activity) in activities where activity.isStamped && activity.pane != nil {
+            activities[key]?.attention = nil
+            activities[key]?.waitingSince = nil
+        }
+    }
+
+    /// Sans les sessions Claude mortes sans prévenir.
+    ///
+    /// tmux renumérote ses panneaux quand il redémarre : une activité plus
+    /// vieille que la session tmux de son panneau parle d'un autre panneau. Et
+    /// un panneau ne montre qu'un Claude : le dernier à s'être manifesté.
+    func pruned(panes: [String: String]?, sessionsCreated: [String: Date]) -> ClaudeRoster {
+        guard let panes else { return self }
+        var latest: [String: (key: String, at: Date)] = [:]
+        var result = self
+        for (key, activity) in activities {
+            guard let pane = activity.pane, let window = panes[pane] else { continue }
+            let at = activity.lastEventAt ?? .distantPast
+            // Une minute de marge : les deux horloges ne sont pas la même.
+            if let created = sessionsCreated[TmuxInspector.session(ofWindow: window)],
+               at < created.addingTimeInterval(-60) {
+                result.activities[key] = nil
+                continue
+            }
+            if let other = latest[pane] {
+                result.activities[other.at < at ? other.key : key] = nil
+                if other.at >= at { continue }
+            }
+            latest[pane] = (key, at)
+        }
+        return result
+    }
+
+    /// Ce qui t'attend dans une fenêtre tmux connue. Un Claude hors de tmux
+    /// n'y est pas : Latch ne saurait pas y mener.
+    func waits(on host: String, panes: [String: String]?) -> [ClaudeWait] {
+        guard let panes else { return [] }
+        return activities.compactMap { key, activity in
+            guard activity.isActive, let attention = activity.attention,
+                  let window = activity.pane.flatMap({ panes[$0] })
+            else { return nil }
+            return ClaudeWait(
+                host: host, claudeSession: key, window: window, attention: attention,
+                tool: activity.currentTool, since: activity.waitingSince
+            )
+        }
+    }
+
     /// Les sessions encore là. Quand on connaît les panneaux de l'hôte, une
     /// session dont le panneau a disparu est périmée : Claude a été tué sans
     /// pouvoir envoyer `SessionEnd`.
@@ -271,6 +340,40 @@ struct ClaudeRoster: Equatable {
             }
             return directory != nil && activity.directory == directory
         })
+    }
+}
+
+/// Une ligne de la section « À toi ».
+struct ClaudeWait: Identifiable, Equatable {
+    var host: String
+    var claudeSession: String
+    /// La fenêtre tmux, au format de `LiveWindow.id`.
+    var window: String
+    var attention: ClaudeAttention
+    var tool: String?
+    var since: Date?
+
+    var id: String { "\(host)|\(claudeSession)" }
+
+    var session: String { TmuxInspector.session(ofWindow: window) }
+    var windowIndex: Int? { window.split(separator: ":").last.flatMap { Int($0) } }
+
+    /// Ce qui bloque d'abord, puis ce qui attend depuis le plus longtemps.
+    static func ordered(_ waits: [ClaudeWait]) -> [ClaudeWait] {
+        waits.sorted { lhs, rhs in
+            if lhs.attention != rhs.attention { return lhs.attention == .permission }
+            let left = lhs.since ?? .distantPast, right = rhs.since ?? .distantPast
+            // Un ordre stable à égalité : deux lignes ne doivent pas s'échanger
+            // d'un rendu à l'autre.
+            return left == right ? lhs.id < rhs.id : left < right
+        }
+    }
+
+    /// Celle qui suit `current`, en bouclant ; la première si on n'est sur
+    /// aucune.
+    static func next(after current: ClaudeWait.ID?, in waits: [ClaudeWait]) -> ClaudeWait? {
+        guard let index = waits.firstIndex(where: { $0.id == current }) else { return waits.first }
+        return waits[(index + 1) % waits.count]
     }
 }
 

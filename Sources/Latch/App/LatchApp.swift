@@ -5,6 +5,7 @@
 
 import AppKit
 import SwiftUI
+import UserNotifications
 
 @main
 struct LatchApp: App {
@@ -78,6 +79,9 @@ struct LatchApp: App {
                     .keyboardShortcut("t")
             }
             CommandGroup(after: .windowArrangement) {
+                Button(localized("Aller à ce qui t'attend")) { app.openNextWait() }
+                    .keyboardShortcut("j")
+                    .disabled(app.claudeWaits.isEmpty)
                 Button(localized("Fenêtre suivante")) { app.selectAdjacentWindow(offset: 1) }
                     .keyboardShortcut("]", modifiers: [.command, .shift])
                 Button(localized("Fenêtre précédente")) { app.selectAdjacentWindow(offset: -1) }
@@ -98,6 +102,15 @@ struct LatchApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Le centre de notifications ne retient pas son délégué.
+    private let notificationResponder = NotificationResponder()
+
+    /// Avant la fin du lancement : c'est la condition pour recevoir le clic
+    /// qui a lancé l'app.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = notificationResponder
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }

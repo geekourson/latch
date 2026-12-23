@@ -46,6 +46,8 @@ final class LocalizationTests: XCTestCase {
             "Retirer ce serveur…", "Renommer…", "Nouvelle fenêtre", "Ajouter au raccourci…",
             "Fermer la fenêtre", "Fenêtre suivante", "Fenêtre précédente",
             "Créer un raccourci ici", "Fermer la session…", "Panneaux", "Déconnecter",
+            "À toi", "Aller à ce qui t'attend", "autorisation : %@", "réponse",
+            "Écarter jusqu'à la prochaine demande",
             // Zones
             "Zones", "Fermer la zone", "Couper à droite", "Couper en dessous", "Ouvrir à côté",
             "Zone vide", "Disposition", "Disposition libre", "Revenir à la disposition",

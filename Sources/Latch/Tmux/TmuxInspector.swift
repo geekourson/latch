@@ -108,8 +108,10 @@ struct LiveSession: Identifiable, Equatable {
 
     /// La même chose en deux caractères : la barre latérale fait 180 px, et le
     /// nom de la session compte plus que son âge.
-    var shortAge: String {
-        let seconds = Date().timeIntervalSince(created)
+    var shortAge: String { Self.shortAge(since: created) }
+
+    static func shortAge(since date: Date, now: Date = Date()) -> String {
+        let seconds = now.timeIntervalSince(date)
         switch seconds {
         case ..<90: return localized("maintenant")
         case ..<3600: return String(format: localized("%d min"), Int(seconds / 60))
@@ -493,6 +495,11 @@ final class TmuxInspector: ObservableObject {
         guard fields.count >= 3, fields[0].hasPrefix("%"), Int(fields[2]) != nil
         else { return nil }
         return (fields[0], "\(fields[1]):\(fields[2])")
+    }
+
+    /// `api:0` → `api`. tmux interdit les deux-points dans un nom de session.
+    nonisolated static func session(ofWindow id: String) -> String {
+        id.lastIndex(of: ":").map { String(id[..<$0]) } ?? id
     }
 
     nonisolated static func parse(line: String) -> LiveWindow? {

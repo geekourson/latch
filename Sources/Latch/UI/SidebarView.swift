@@ -17,6 +17,8 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
+                    WaitsSection()
+
                     ForEach(app.store.servers) { server in
                         ServerSection(server: server)
                     }
@@ -100,6 +102,104 @@ struct SidebarView: View {
 
     private static let version = (Bundle.main.object(
         forInfoDictionaryKey: "CFBundleShortVersionString") as? String).map { "v" + $0 }
+}
+
+// MARK: - À toi
+
+/// Les sessions Claude qui t'attendent, tous hôtes confondus. Absente quand
+/// rien n'attend : la barre reste calme.
+private struct WaitsSection: View {
+    @EnvironmentObject private var app: AppState
+
+    var body: some View {
+        let waits = app.claudeWaits
+        if !waits.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text("À toi")
+                        .foregroundStyle(Color.latchText)
+                    Text(verbatim: "\(waits.count)")
+                        .foregroundStyle(Color.latchTextFaint)
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.vertical, 4)
+                .help(localized("Aller à ce qui t'attend") + " — ⌘J")
+
+                // Les âges avancent sans qu'aucun événement n'arrive.
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(waits) { WaitRow(wait: $0, now: context.date) }
+                    }
+                }
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+        }
+    }
+}
+
+private struct WaitRow: View {
+    @EnvironmentObject private var app: AppState
+    let wait: ClaudeWait
+    let now: Date
+
+    @State private var isHovering = false
+
+    private var place: String { app.placeName(ofWindow: wait.window, on: wait.host) }
+
+    private var reason: String {
+        switch wait.attention {
+        case .permission:
+            return wait.tool.map { String(format: localized("autorisation : %@"), $0) }
+                ?? localized("autorisation")
+        case .reply:
+            return wait.tool == HookEvent.questionTool ? localized("question") : localized("réponse")
+        }
+    }
+
+    private var detail: String {
+        // L'hôte d'abord : un nom d'outil MCP est long, et c'est lui qu'on
+        // peut couper.
+        "\(wait.host.isEmpty ? localized("ce Mac") : wait.host) · \(reason)"
+    }
+
+    var body: some View {
+        Button {
+            app.openWindow(wait.window, on: wait.host)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                ClaudeDot(activity: ClaudeActivity(isActive: true, attention: wait.attention), size: 6)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        MarqueeText(text: place, isActive: isHovering)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(Color.latchText)
+                        Spacer(minLength: 0)
+                        if let since = wait.since {
+                            Text(LiveSession.shortAge(since: since, now: now))
+                                .font(.system(size: 10))
+                                .foregroundStyle(Color.latchTextFaint)
+                                .fixedSize()
+                        }
+                    }
+                    Text(detail)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color.latchTextDim)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.trailing, 6)
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(place) — \(detail)")
+        .onHover { isHovering = $0 }
+        .contextMenu {
+            Button("Écarter jusqu'à la prochaine demande") { app.dismiss(wait) }
+        }
+    }
 }
 
 // MARK: - Serveur

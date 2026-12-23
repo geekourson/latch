@@ -30,9 +30,10 @@ enum HookInstaller {
         "Stop", "Notification",
     ]
 
-    /// La marque de la version du hook. Un hook plus ancien ne donne pas son
-    /// panneau tmux : il est alors à réinstaller, même s'il est en place.
-    static let hookVersion = "latch-hook 2"
+    /// La marque de la version du hook. Un hook plus ancien ne date pas ses
+    /// événements et ne retient pas les attentes : il est alors à réinstaller,
+    /// même s'il est en place.
+    static let hookVersion = "latch-hook 3"
 
     // MARK: - Le hook lui-même
 
@@ -48,7 +49,10 @@ enum HookInstaller {
         set -u
         dir="$HOME/.latch"
         log="$dir/events.jsonl"
-        mkdir -p "$dir" 2>/dev/null || exit 0
+        mkdir -p "$dir/waiting" 2>/dev/null || exit 0
+        # Des octets, pas des caractères : `sed` refuse sinon une charge mal
+        # encodée.
+        LC_ALL=C; export LC_ALL
 
         # Le panneau tmux où tourne Claude, pour que Latch sache dans quelle
         # fenêtre il attend. Seule une forme sûre (%12) entre dans le JSON.
@@ -56,12 +60,27 @@ enum HookInstaller {
         case "$pane" in %[0-9]*) ;; *) pane="" ;; esac
         case "$pane" in *[!%0-9]*) pane="" ;; esac
 
+        # L'heure du serveur date l'événement : relu plus tard, il dit encore
+        # depuis quand Claude attend.
+        extra='"latch_at":'"$(date +%s)"','
+        [ -n "$pane" ] && extra="$extra"'"latch_pane":"'"$pane"'",'
+
         # Le contenu JSON n'a pas de retour à la ligne nu : l'aplatir est sûr.
+        line=$(tr -d '\\n' | sed 's/^[[:space:]]*{/{'"$extra"'/')
+        printf '%s\\n' "$line" >> "$log" 2>/dev/null
+
+        # Ce que ce panneau attend en ce moment, pour une app qui se connecte
+        # après coup. Le journal n'y suffit pas : quelques gros résultats
+        # d'outils en chassent une attente en quelques minutes.
         if [ -n "$pane" ]; then
-            { tr -d '\\n'; printf '\\n'; } \\
-                | sed 's/^[[:space:]]*{/{"latch_pane":"'"$pane"'",/' >> "$log" 2>/dev/null
-        else
-            { tr -d '\\n'; printf '\\n'; } >> "$log" 2>/dev/null
+            state="$dir/waiting/${pane#%}"
+            kind=$(printf '%s\\n' "$line" \\
+                | sed -n 's/.*"hook_event_name"[[:space:]]*:[[:space:]]*"\\([A-Za-z]*\\)".*/\\1/p')
+            case "$kind" in
+                PreToolUse|Stop) printf '%s\\n' "$line" > "$state" 2>/dev/null ;;
+                Notification) printf '%s\\n' "$line" >> "$state" 2>/dev/null ;;
+                *) rm -f "$state" 2>/dev/null ;;
+            esac
         fi
 
         # Le journal sert à l'affichage en direct, pas à l'archivage : on le
@@ -152,10 +171,16 @@ enum HookInstaller {
     }
 
     /// La commande qui suit le journal, lancée sur une connexion ssh
-    /// secondaire. `-n0` ignore l'historique — on veut le direct, pas un
-    /// rejeu — et `-F` survit à la rotation du fichier.
+    /// secondaire. Elle donne d'abord l'heure de l'hôte, puis les attentes en
+    /// cours, puis annonce le direct (`HookStreamMarker`). `-n0` ignore
+    /// l'historique du journal, et `-F` survit à sa rotation.
+    ///
+    /// `find` plutôt qu'un `*` : sans fichier, zsh en ferait une erreur.
     static var followCommand: String {
-        "mkdir -p ~/.latch && touch ~/.latch/events.jsonl && "
+        "mkdir -p ~/.latch/waiting && touch ~/.latch/events.jsonl && "
+            + "date '+{\"latch_clock\":%s}'; "
+            + "find ~/.latch/waiting -type f -exec cat {} + 2>/dev/null; "
+            + "echo '{\"latch_live\":true}'; "
             + "tail -n0 -F ~/.latch/events.jsonl"
     }
 

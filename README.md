@@ -196,6 +196,13 @@ tmux. Une notification et un rebond du Dock préviennent quand une tâche se
 termine ou qu'**une permission est attendue** — et rien d'autre, parce que
 chaque outil utilisé ne mérite pas d'interrompre.
 
+La section **À toi**, en haut de la barre latérale, rassemble tout ce qui
+attend, tous hôtes ouverts confondus : les autorisations d'abord, puis ce qui
+attend depuis le plus longtemps. Un clic y mène, **⌘J** passe à la suivante, un
+clic droit écarte une ligne, et l'icône du Dock en porte le nombre. Le hook
+retient aussi l'attente de chaque panneau tmux dans `~/.latch/waiting/` : une
+question posée avant l'ouverture de Latch apparaît à la connexion, avec son âge.
+
 L'installation se fait depuis le panneau d'amélioration, script visible avant
 exécution. Les hooks déjà présents dans `~/.claude/settings.json` sont
 conservés, et une copie est mise de côté avant modification.
