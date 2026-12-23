@@ -70,6 +70,10 @@ final class ClaudeWaitTests: XCTestCase {
         XCTAssertNil(ClaudeWait.next(after: nil, in: []))
     }
 
+    func testALongListIsFoldedOnlyWhenItSavesRoom() {
+        XCTAssertEqual([0, 4, 5, 6, 12].map(ClaudeWait.shownCount(of:)), [0, 4, 5, 4, 4])
+    }
+
     func testOnlyWaitingClaudesInAKnownPaneAreListed() throws {
         let roster = try roster([
             (line("PreToolUse", "travaille", pane: "%1"), 0),

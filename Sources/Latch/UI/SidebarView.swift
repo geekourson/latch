@@ -17,8 +17,6 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    WaitsSection()
-
                     ForEach(app.store.servers) { server in
                         ServerSection(server: server)
                     }
@@ -60,6 +58,10 @@ struct SidebarView: View {
             }
 
             Spacer(minLength: 0)
+
+            // Hors du défilement, et en bas : elle grandit vers le haut sans
+            // décaler les sessions sous le pointeur, et reste toujours visible.
+            WaitsSection()
 
             // 180 px tiennent tout juste les deux : espacements resserrés, et
             // jamais de retour à la ligne.
@@ -111,8 +113,14 @@ struct SidebarView: View {
 private struct WaitsSection: View {
     @EnvironmentObject private var app: AppState
 
+    @State private var showsAll = false
+
+    private static let rowHeight: CGFloat = 34
+
     var body: some View {
         let waits = app.claudeWaits
+        let shown = showsAll ? waits.count : ClaudeWait.shownCount(of: waits.count)
+        let hidden = waits.count - shown
         if !waits.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
@@ -127,13 +135,39 @@ private struct WaitsSection: View {
 
                 // Les âges avancent sans qu'aucun événement n'arrive.
                 TimelineView(.periodic(from: .now, by: 30)) { context in
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(waits) { WaitRow(wait: $0, now: context.date) }
+                    // Dépliée, elle défile plutôt que de chasser les sessions.
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(waits.prefix(shown)) { wait in
+                                WaitRow(wait: wait, now: context.date)
+                                    .frame(height: Self.rowHeight)
+                            }
+                        }
                     }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: Self.rowHeight * CGFloat(min(shown, 8)))
+                }
+
+                if hidden > 0 || (showsAll && ClaudeWait.shownCount(of: waits.count) < waits.count) {
+                    Button {
+                        showsAll.toggle()
+                    } label: {
+                        Text(showsAll
+                            ? localized("Réduire")
+                            : String(format: localized("+ %d autres"), hidden))
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color.latchTextDim)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 13)
+                            .padding(.vertical, 3)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
+            .padding(.horizontal, 10)
             .padding(.top, 8)
-            .padding(.bottom, 6)
+            .padding(.bottom, 4)
         }
     }
 }

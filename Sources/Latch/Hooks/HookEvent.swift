@@ -369,6 +369,10 @@ struct ClaudeWait: Identifiable, Equatable {
         }
     }
 
+    /// Combien de lignes montrer sans déplier : quatre, ou cinq plutôt que de
+    /// remplacer la cinquième par « + 1 autre », qui prend la même place.
+    static func shownCount(of total: Int) -> Int { total <= 5 ? total : 4 }
+
     /// Celle qui suit `current`, en bouclant ; la première si on n'est sur
     /// aucune.
     static func next(after current: ClaudeWait.ID?, in waits: [ClaudeWait]) -> ClaudeWait? {
